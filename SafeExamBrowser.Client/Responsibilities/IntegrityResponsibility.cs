@@ -26,6 +26,8 @@ namespace SafeExamBrowser.Client.Responsibilities
 		private readonly IText text;
 		private readonly Timer timer;
 
+		private bool suspensionPending;
+
 		private IIntegrityModule IntegrityModule => Context.IntegrityModule;
 
 		public IntegrityResponsibility(
@@ -99,6 +101,7 @@ namespace SafeExamBrowser.Client.Responsibilities
 		{
 			if (coordinator.RequestSessionLock())
 			{
+				suspensionPending = false;
 				Logger.Warn("Application has been suspended!");
 
 				ShowLockScreen(text.Get(TextKey.LockScreen_ApplicationSuspensionMessage), text.Get(TextKey.LockScreen_Title), Enumerable.Empty<LockScreenOption>());
@@ -111,7 +114,12 @@ namespace SafeExamBrowser.Client.Responsibilities
 			else
 			{
 				Logger.Warn($"Application has been suspended but lock screen is already active!");
-				Task.Delay(TimeSpan.FromMinutes(1)).ContinueWith(_ => SuspensionMonitor_SuspensionDetected());
+
+				if (!suspensionPending)
+				{
+					suspensionPending = true;
+					Task.Delay(TimeSpan.FromMinutes(1)).ContinueWith(_ => SuspensionMonitor_SuspensionDetected());
+				}
 			}
 		}
 
