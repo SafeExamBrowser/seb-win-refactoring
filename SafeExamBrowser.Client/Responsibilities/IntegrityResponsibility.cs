@@ -101,7 +101,6 @@ namespace SafeExamBrowser.Client.Responsibilities
 		{
 			if (coordinator.RequestSessionLock())
 			{
-				suspensionPending = false;
 				Logger.Warn("Application has been suspended!");
 
 				ShowLockScreen(text.Get(TextKey.LockScreen_ApplicationSuspensionMessage), text.Get(TextKey.LockScreen_Title), Enumerable.Empty<LockScreenOption>());
@@ -111,15 +110,16 @@ namespace SafeExamBrowser.Client.Responsibilities
 
 				coordinator.ReleaseSessionLock();
 			}
-			else
+			else if (!suspensionPending)
 			{
+				suspensionPending = true;
 				Logger.Warn($"Application has been suspended but lock screen is already active!");
 
-				if (!suspensionPending)
+				Task.Delay(TimeSpan.FromMinutes(1)).ContinueWith(_ =>
 				{
-					suspensionPending = true;
-					Task.Delay(TimeSpan.FromMinutes(1)).ContinueWith(_ => SuspensionMonitor_SuspensionDetected());
-				}
+					suspensionPending = false;
+					SuspensionMonitor_SuspensionDetected();
+				});
 			}
 		}
 
