@@ -7,14 +7,19 @@
  */
 
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Moq;
+using SafeExamBrowser.Configuration.Contracts;
 using SafeExamBrowser.Integrity.Contracts;
 using SafeExamBrowser.Logging.Contracts;
 using SafeExamBrowser.Monitoring.Contracts;
+using SafeExamBrowser.Monitoring.Contracts.Integrity;
 using SafeExamBrowser.Runtime.Responsibilities;
+using SafeExamBrowser.Settings;
+using SafeExamBrowser.WindowsApi.Contracts;
 
 namespace SafeExamBrowser.Runtime.UnitTests.Responsibilities
 {
@@ -26,6 +31,7 @@ namespace SafeExamBrowser.Runtime.UnitTests.Responsibilities
 		private RuntimeContext context;
 		private Mock<IIntegrityModule> integrityModule;
 		private Mock<ILogger> logger;
+		private Mock<IProcessIntegrityScanner> scanner;
 		private Mock<Action> shutdown;
 		private Mock<ISuspensionMonitor> suspensionMonitor;
 
@@ -37,10 +43,86 @@ namespace SafeExamBrowser.Runtime.UnitTests.Responsibilities
 			context = new RuntimeContext();
 			integrityModule = new Mock<IIntegrityModule>();
 			logger = new Mock<ILogger>();
+			scanner = new Mock<IProcessIntegrityScanner>();
 			shutdown = new Mock<Action>();
 			suspensionMonitor = new Mock<ISuspensionMonitor>();
 
-			sut = new IntegrityResponsibility(integrityModule.Object, INTERVAL_MS, logger.Object, context, shutdown.Object, suspensionMonitor.Object);
+			sut = new IntegrityResponsibility(integrityModule.Object, INTERVAL_MS, logger.Object, scanner.Object, context, shutdown.Object, suspensionMonitor.Object);
+		}
+
+		private void SetupClientSession(bool verifyProcessIntegrity)
+		{
+			var client = new Mock<IProcess>();
+			var violations = default(RuntimeIntegrityViolation);
+
+			client.SetupGet(c => c.Id).Returns(1234);
+			client.SetupGet(c => c.HasTerminated).Returns(false);
+
+			context.ClientProcess = client.Object;
+			context.Current = new SessionConfiguration { Settings = new AppSettings() };
+			context.Current.Settings.Security.VerifyProcessIntegrity = verifyProcessIntegrity;
+
+			integrityModule.Setup(m => m.TryVerifyRuntimeIntegrity(out violations)).Returns(true);
+		}
+
+		[TestMethod]
+		public void MustShutdownWhenClientProcessIntegrityIsCompromised()
+		{
+			var sync = new ManualResetEvent(false);
+			var findings = new List<IntegrityFinding> { new IntegrityFinding(IntegrityFindingType.UntrustedModule, "Injected module") };
+
+			SetupClientSession(true);
+			scanner.Setup(s => s.Scan(1234, It.IsAny<Func<IntPtr, bool>>())).Returns(findings);
+			shutdown.Setup(s => s()).Callback(() => sync.Set());
+
+			sut.Assume(RuntimeTask.StartIntegrityMonitoring);
+
+			Assert.IsTrue(sync.WaitOne(20 * INTERVAL_MS), "Shutdown was not initiated after a client process integrity violation.");
+
+			sut.Assume(RuntimeTask.StopIntegrityMonitoring);
+			Thread.Sleep(5 * INTERVAL_MS);
+
+			shutdown.Verify(s => s(), Times.Once);
+			logger.Verify(l => l.Error(It.Is<string>(m => m.Contains("Injected module"))), Times.Once);
+		}
+
+		[TestMethod]
+		public void MustNotShutdownWhenClientProcessIntegrityIsValid()
+		{
+			var count = 0;
+			var sync = new ManualResetEvent(false);
+
+			SetupClientSession(true);
+			scanner.Setup(s => s.Scan(1234, It.IsAny<Func<IntPtr, bool>>())).Returns(new List<IntegrityFinding>()).Callback(() =>
+			{
+				if (Interlocked.Increment(ref count) >= 3)
+				{
+					sync.Set();
+				}
+			});
+
+			sut.Assume(RuntimeTask.StartIntegrityMonitoring);
+
+			Assert.IsTrue(sync.WaitOne(20 * INTERVAL_MS), "Client process integrity was not verified repeatedly.");
+			shutdown.Verify(s => s(), Times.Never);
+		}
+
+		[TestMethod]
+		public void MustNotVerifyClientProcessIntegrityIfDisabled()
+		{
+			var sync = new ManualResetEvent(false);
+			var violations = default(RuntimeIntegrityViolation);
+
+			SetupClientSession(false);
+			integrityModule.Setup(m => m.TryVerifyRuntimeIntegrity(out violations)).Returns(true).Callback(() => sync.Set());
+
+			sut.Assume(RuntimeTask.StartIntegrityMonitoring);
+
+			Assert.IsTrue(sync.WaitOne(20 * INTERVAL_MS));
+			sut.Assume(RuntimeTask.StopIntegrityMonitoring);
+
+			scanner.Verify(s => s.Scan(It.IsAny<int>(), It.IsAny<Func<IntPtr, bool>>()), Times.Never);
+			shutdown.Verify(s => s(), Times.Never);
 		}
 
 		[TestCleanup]

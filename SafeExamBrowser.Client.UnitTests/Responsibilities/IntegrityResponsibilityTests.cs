@@ -14,6 +14,7 @@ using SafeExamBrowser.I18n.Contracts;
 using SafeExamBrowser.Integrity.Contracts;
 using SafeExamBrowser.Logging.Contracts;
 using SafeExamBrowser.Monitoring.Contracts;
+using SafeExamBrowser.Monitoring.Contracts.Integrity;
 
 namespace SafeExamBrowser.Client.UnitTests.Responsibilities
 {
@@ -37,7 +38,8 @@ namespace SafeExamBrowser.Client.UnitTests.Responsibilities
 
 			integrityModule.Setup(m => m.TryVerifySessionIntegrity(It.IsAny<string>(), out valid)).Returns(true);
 
-			var sut = new IntegrityResponsibility(context, coordinator.Object, 0, logger.Object, monitor.Object, text.Object);
+			var scanner = new Mock<IProcessIntegrityScanner>();
+			var sut = new IntegrityResponsibility(context, coordinator.Object, 0, logger.Object, scanner.Object, 0, monitor.Object, text.Object);
 		}
 	}
 }

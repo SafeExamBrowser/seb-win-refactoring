@@ -309,6 +309,7 @@ namespace SafeExamBrowser.Configuration.ConfigurationData
 			settings.Security.DisableSessionChangeLockScreen = false;
 			settings.Security.KioskMode = KioskMode.CreateNewDesktop;
 			settings.Security.VerifyCursorConfiguration = true;
+			settings.Security.VerifyProcessIntegrity = true;
 			settings.Security.VerifySessionIntegrity = true;
 			settings.Security.VirtualMachinePolicy = VirtualMachinePolicy.Deny;
 

@@ -7,29 +7,36 @@
  */
 
 using System;
+using System.Linq;
 using System.Timers;
 using SafeExamBrowser.Integrity.Contracts;
 using SafeExamBrowser.Logging.Contracts;
 using SafeExamBrowser.Monitoring.Contracts;
+using SafeExamBrowser.Monitoring.Contracts.Integrity;
 
 namespace SafeExamBrowser.Runtime.Responsibilities
 {
 	internal class IntegrityResponsibility : RuntimeResponsibility
 	{
 		private readonly IIntegrityModule integrityModule;
+		private readonly IProcessIntegrityScanner processIntegrityScanner;
 		private readonly Action shutdown;
 		private readonly ISuspensionMonitor suspensionMonitor;
 		private readonly Timer timer;
+
+		private bool processIntegrityViolationHandled;
 
 		public IntegrityResponsibility(
 			IIntegrityModule integrityModule,
 			int interval_ms,
 			ILogger logger,
+			IProcessIntegrityScanner processIntegrityScanner,
 			RuntimeContext runtimeContext,
 			Action shutdown,
 			ISuspensionMonitor suspensionMonitor) : base(logger, runtimeContext)
 		{
 			this.integrityModule = integrityModule;
+			this.processIntegrityScanner = processIntegrityScanner;
 			this.shutdown = shutdown;
 			this.suspensionMonitor = suspensionMonitor;
 			this.timer = new Timer(interval_ms);
@@ -80,7 +87,51 @@ namespace SafeExamBrowser.Runtime.Responsibilities
 		private void Timer_Elapsed(object sender, ElapsedEventArgs e)
 		{
 			VerifyRuntimeIntegrity();
+			VerifyClientProcessIntegrity();
 			timer.Start();
+		}
+
+		/// <summary>
+		/// Verifies the integrity of the client process from the outside, i.e. independently of any code running within the client process,
+		/// which could have been manipulated by injected code.
+		/// </summary>
+		private void VerifyClientProcessIntegrity()
+		{
+			var client = Context.ClientProcess;
+			var enabled = Session?.Settings.Security.VerifyProcessIntegrity == true;
+
+			if (!enabled || client == default || client.HasTerminated || processIntegrityViolationHandled)
+			{
+				return;
+			}
+
+			try
+			{
+				var findings = processIntegrityScanner.Scan(client.Id);
+
+				if (findings.Any())
+				{
+					foreach (var finding in findings)
+					{
+						Logger.Error($"Client process integrity violation: {finding}");
+					}
+
+					processIntegrityViolationHandled = true;
+					Logger.Warn("Integrity of client process is compromised! Initiating shutdown...");
+					shutdown.Invoke();
+				}
+				else
+				{
+					Logger.Debug("Client process integrity successfully verified.");
+				}
+			}
+			catch (Exception ex)
+			{
+				if (!client.HasTerminated)
+				{
+					Logger.Error("Failed to verify client process integrity!", ex);
+				}
+			}
 		}
 
 		private void VerifyRuntimeIntegrity()

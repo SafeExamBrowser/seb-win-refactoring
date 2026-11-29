@@ -1,0 +1,281 @@
+/*
+ * Copyright (c) 2026 ETH Zürich, IT Services
+ *
+ * This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at http://mozilla.org/MPL/2.0/.
+ */
+
+using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.Linq;
+using System.Runtime.InteropServices;
+using System.Text;
+using SafeExamBrowser.Logging.Contracts;
+using SafeExamBrowser.Monitoring.Contracts.Integrity;
+
+namespace SafeExamBrowser.Monitoring.Integrity
+{
+	/// <summary>
+	/// Detects foreign code within a process of SEB. All checks are based on the provenance of code (i.e. whether it belongs to a trusted
+	/// module) and not on any names, thus renaming files, processes, windows or window classes has no effect on the detection.
+	///
+	/// The following invariants are verified:
+	/// <list type="number">
+	/// <item>Every loaded module is part of SEB or carries a valid code signature (embedded or catalog).</item>
+	/// <item>Every executable image mapping is registered with the loader or backed by a trusted file.</item>
+	/// <item>Every thread has been started at an address within a trusted module.</item>
+	/// <item>Every visible top-level window has been registered, created and is handled by trusted code.</item>
+	/// <item>The code of all operating system modules is unmodified, except for redirections to trusted modules.</item>
+	/// </list>
+	/// </summary>
+	public class ProcessIntegrityScanner : IProcessIntegrityScanner
+	{
+		private readonly TimeSpan codeVerificationInterval;
+		private readonly CodePatchDetector codePatchDetector;
+		private readonly ConcurrentDictionary<int, DateTime> lastCodeVerification;
+		private readonly ILogger logger;
+		private readonly ModuleTrustPolicy policy;
+
+		/// <param name="installationDirectory">The installation directory of SEB, whose content is considered trustworthy.</param>
+		/// <param name="codeVerificationInterval">
+		/// The minimum interval between two verifications of the code of the operating system modules, as this check is more expensive.
+		/// </param>
+		public ProcessIntegrityScanner(string installationDirectory, TimeSpan codeVerificationInterval, ILogger logger)
+		{
+			this.codeVerificationInterval = codeVerificationInterval;
+			this.codePatchDetector = new CodePatchDetector(logger);
+			this.lastCodeVerification = new ConcurrentDictionary<int, DateTime>();
+			this.logger = logger;
+			this.policy = new ModuleTrustPolicy(installationDirectory, logger);
+		}
+
+		public IList<IntegrityFinding> Scan(int processId, Func<IntPtr, bool> isManagedWindow = default)
+		{
+			var findings = new List<IntegrityFinding>();
+
+			using (var process = new ProcessSnapshot(processId, policy))
+			{
+				VerifyModules(process, findings);
+				VerifyImageMappings(process, findings);
+
+				var threads = VerifyThreads(process, findings);
+
+				if (process.IsCurrentProcess)
+				{
+					VerifyWindows(process, threads, isManagedWindow, findings);
+				}
+
+				if (DateTime.UtcNow - lastCodeVerification.GetOrAdd(processId, DateTime.MinValue) >= codeVerificationInterval)
+				{
+					codePatchDetector.Detect(process, findings);
+					lastCodeVerification[processId] = DateTime.UtcNow;
+				}
+			}
+
+			return findings;
+		}
+
+		private void VerifyModules(ProcessSnapshot process, IList<IntegrityFinding> findings)
+		{
+			foreach (var module in process.Modules)
+			{
+				if (!process.IsTrusted(module))
+				{
+					findings.Add(new IntegrityFinding(IntegrityFindingType.UntrustedModule, $"Module '{module.Path}' at 0x{module.Base:X} is not trusted."));
+				}
+			}
+		}
+
+		private void VerifyImageMappings(ProcessSnapshot process, IList<IntegrityFinding> findings)
+		{
+			var address = IntPtr.Zero;
+			var bases = new HashSet<ulong>(process.Modules.Select(m => m.Base));
+			var reported = new HashSet<long>();
+
+			while (process.TryQuery(address, out var info))
+			{
+				var allocationBase = info.AllocationBase.ToInt64();
+				var isExecutableImage = info.State == Native.MEM_COMMIT && info.Type == Native.MEM_IMAGE && Native.IsExecutable(info.Protect);
+
+				if (isExecutableImage && !bases.Contains(unchecked((ulong) allocationBase)) && !reported.Contains(allocationBase))
+				{
+					var path = process.GetMappedFileName(info.AllocationBase);
+
+					if (path == default || !policy.IsTrusted(path))
+					{
+						findings.Add(new IntegrityFinding(IntegrityFindingType.HiddenImage, $"Executable image '{path ?? "<unknown>"}' at 0x{allocationBase:X} is not registered with the loader."));
+					}
+
+					reported.Add(allocationBase);
+				}
+
+				var next = unchecked(info.BaseAddress.ToInt64() + info.RegionSize.ToInt64());
+
+				if (next <= address.ToInt64())
+				{
+					break;
+				}
+
+				address = new IntPtr(next);
+			}
+		}
+
+		private IDictionary<uint, AddressOrigin> VerifyThreads(ProcessSnapshot process, IList<IntegrityFinding> findings)
+		{
+			var threads = new Dictionary<uint, AddressOrigin>();
+			var snapshot = Native.CreateToolhelp32Snapshot(Native.TH32CS_SNAPTHREAD, 0);
+
+			if (snapshot == Native.INVALID_HANDLE_VALUE)
+			{
+				logger.Warn($"Failed to create thread snapshot (error {Marshal.GetLastWin32Error()})!");
+
+				return threads;
+			}
+
+			try
+			{
+				var entry = new Native.THREADENTRY32 { dwSize = (uint) Marshal.SizeOf<Native.THREADENTRY32>() };
+
+				for (var success = Native.Thread32First(snapshot, ref entry); success; success = Native.Thread32Next(snapshot, ref entry))
+				{
+					if (entry.th32OwnerProcessID == process.ProcessId && TryGetStartAddress(entry.th32ThreadID, out var start))
+					{
+						var origin = process.Attribute(start);
+
+						threads[entry.th32ThreadID] = origin;
+
+						if (!origin.IsTrusted)
+						{
+							findings.Add(new IntegrityFinding(IntegrityFindingType.ForeignThread, $"Thread {entry.th32ThreadID} has been started at 0x{start.ToInt64():X} in {origin.Source}."));
+						}
+					}
+				}
+			}
+			finally
+			{
+				Native.CloseHandle(snapshot);
+			}
+
+			return threads;
+		}
+
+		private void VerifyWindows(ProcessSnapshot process, IDictionary<uint, AddressOrigin> threads, Func<IntPtr, bool> isManagedWindow, IList<IntegrityFinding> findings)
+		{
+			var windows = new List<(IntPtr Handle, uint ThreadId)>();
+
+			Native.EnumWindows((handle, _) =>
+			{
+				var threadId = Native.GetWindowThreadProcessId(handle, out var processId);
+
+				if (processId == process.ProcessId && Native.IsWindowVisible(handle) && HasArea(handle))
+				{
+					windows.Add((handle, threadId));
+				}
+
+				return true;
+			}, IntPtr.Zero);
+
+			foreach (var (handle, threadId) in windows)
+			{
+				var reasons = new List<string>();
+				var classModule = process.Attribute(Native.GetClassModule(handle));
+				var procedure = Native.GetWindowProcedure(handle);
+				var procedureOrigin = process.Attribute(procedure);
+
+				if (!classModule.IsTrusted)
+				{
+					reasons.Add($"window class registered by {classModule.Source}");
+				}
+
+				if (threads.TryGetValue(threadId, out var thread) && !thread.IsTrusted)
+				{
+					reasons.Add($"created by thread {threadId} started in {thread.Source}");
+				}
+
+				if (procedureOrigin.IsImage && !procedureOrigin.IsTrusted)
+				{
+					reasons.Add($"window procedure in {procedureOrigin.Source}");
+				}
+				else if (!procedureOrigin.IsImage && !IsManagedWindow(process, handle, procedure, isManagedWindow))
+				{
+					reasons.Add($"window procedure in {procedureOrigin.Source}");
+				}
+
+				if (reasons.Any())
+				{
+					var affinity = Native.GetWindowDisplayAffinity(handle, out var value) && value != Native.WDA_NONE ? $", hidden from screen capture (affinity 0x{value:X})" : string.Empty;
+					var description = $"Window '{GetText(handle)}' of class '{GetClassName(handle)}' [0x{handle.ToInt64():X}] is foreign: {string.Join(", ", reasons)}{affinity}.";
+
+					findings.Add(new IntegrityFinding(IntegrityFindingType.ForeignWindow, description, handle));
+				}
+			}
+		}
+
+		/// <summary>
+		/// Windows of the .NET runtime have a window procedure in dynamically allocated memory (a reverse P/Invoke thunk). Such a window is
+		/// legitimate if it is known to the user interface framework of SEB (if a callback is available), or if the thunk leads to trusted
+		/// code. Native code allocated by an attacker (e.g. a manually mapped library) does neither.
+		/// </summary>
+		private bool IsManagedWindow(ProcessSnapshot process, IntPtr handle, IntPtr procedure, Func<IntPtr, bool> isManagedWindow)
+		{
+			if (isManagedWindow != default)
+			{
+				try
+				{
+					if (isManagedWindow.Invoke(handle))
+					{
+						return true;
+					}
+				}
+				catch (Exception e)
+				{
+					logger.Error($"Failed to determine whether window 0x{handle.ToInt64():X} is managed!", e);
+				}
+			}
+
+			return Redirection.ResolvesToTrustedImage(process, unchecked((ulong) procedure.ToInt64()));
+		}
+
+		private bool TryGetStartAddress(uint threadId, out IntPtr start)
+		{
+			var thread = Native.OpenThread(Native.THREAD_QUERY_INFORMATION, false, threadId);
+
+			start = IntPtr.Zero;
+
+			if (thread != IntPtr.Zero)
+			{
+				try
+				{
+					return Native.NtQueryInformationThread(thread, Native.ThreadQuerySetWin32StartAddress, out start, IntPtr.Size, IntPtr.Zero) == 0 && start != IntPtr.Zero;
+				}
+				finally
+				{
+					Native.CloseHandle(thread);
+				}
+			}
+
+			return false;
+		}
+
+		private static bool HasArea(IntPtr handle)
+		{
+			return Native.GetWindowRect(handle, out var rect) && rect.Right - rect.Left > 0 && rect.Bottom - rect.Top > 0;
+		}
+
+		private static string GetClassName(IntPtr handle)
+		{
+			var name = new StringBuilder(256);
+
+			return Native.GetClassName(handle, name, name.Capacity) > 0 ? name.ToString() : string.Empty;
+		}
+
+		private static string GetText(IntPtr handle)
+		{
+			var text = new StringBuilder(256);
+
+			return Native.GetWindowText(handle, text, text.Capacity) > 0 ? text.ToString() : string.Empty;
+		}
+	}
+}

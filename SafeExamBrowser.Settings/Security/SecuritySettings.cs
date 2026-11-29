@@ -79,6 +79,12 @@ namespace SafeExamBrowser.Settings.Security
 		public bool VerifyCursorConfiguration { get; set; }
 
 		/// <summary>
+		/// Determines whether the client process will continuously be verified for foreign (i.e. injected) code, threads, windows and
+		/// code patches, which could be used to run unauthorized applications or user interfaces inside the process of SEB itself.
+		/// </summary>
+		public bool VerifyProcessIntegrity { get; set; }
+
+		/// <summary>
 		/// Determines whether the session integrity will be verified after session initialization.
 		/// </summary>
 		public bool VerifySessionIntegrity { get; set; }

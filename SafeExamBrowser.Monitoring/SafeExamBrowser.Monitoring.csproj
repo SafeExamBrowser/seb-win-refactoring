@@ -67,6 +67,12 @@
     <Compile Include="Mouse\MouseInterceptor.cs" />
     <Compile Include="Applications\ApplicationMonitor.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />
+    <Compile Include="Integrity\CodePatchDetector.cs" />
+    <Compile Include="Integrity\ImageFile.cs" />
+    <Compile Include="Integrity\ModuleTrustPolicy.cs" />
+    <Compile Include="Integrity\Native.cs" />
+    <Compile Include="Integrity\ProcessIntegrityScanner.cs" />
+    <Compile Include="Integrity\ProcessSnapshot.cs" />
     <Compile Include="RemoteSessionDetector.cs" />
     <Compile Include="Suspension\RandomTimeout.cs" />
     <Compile Include="Suspension\SampleWindow.cs" />

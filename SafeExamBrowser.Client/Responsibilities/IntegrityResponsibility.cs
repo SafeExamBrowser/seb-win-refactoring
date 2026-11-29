@@ -7,24 +7,37 @@
  */
 
 using System;
+using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
+using System.Runtime.InteropServices;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Timers;
+using System.Windows.Interop;
 using SafeExamBrowser.Client.Contracts;
 using SafeExamBrowser.I18n.Contracts;
 using SafeExamBrowser.Integrity.Contracts;
 using SafeExamBrowser.Logging.Contracts;
 using SafeExamBrowser.Monitoring.Contracts;
+using SafeExamBrowser.Monitoring.Contracts.Integrity;
 using SafeExamBrowser.UserInterface.Contracts.Windows.Data;
+using Timer = System.Timers.Timer;
 
 namespace SafeExamBrowser.Client.Responsibilities
 {
 	internal class IntegrityResponsibility : ClientResponsibility
 	{
+		private const int SW_HIDE = 0;
+
 		private readonly ICoordinator coordinator;
+		private readonly IProcessIntegrityScanner processIntegrityScanner;
+		private readonly Timer processIntegrityTimer;
 		private readonly ISuspensionMonitor suspensionMonitor;
 		private readonly IText text;
 		private readonly Timer timer;
+
+		private int processIntegrityViolationHandled;
 
 		private IIntegrityModule IntegrityModule => Context.IntegrityModule;
 
@@ -33,10 +46,14 @@ namespace SafeExamBrowser.Client.Responsibilities
 			ICoordinator coordinator,
 			int interval_ms,
 			ILogger logger,
+			IProcessIntegrityScanner processIntegrityScanner,
+			int processIntegrityInterval_ms,
 			ISuspensionMonitor suspensionMonitor,
 			IText text) : base(context, logger)
 		{
 			this.coordinator = coordinator;
+			this.processIntegrityScanner = processIntegrityScanner;
+			this.processIntegrityTimer = new Timer(processIntegrityInterval_ms);
 			this.suspensionMonitor = suspensionMonitor;
 			this.text = text;
 			this.timer = new Timer(interval_ms);
@@ -81,6 +98,19 @@ namespace SafeExamBrowser.Client.Responsibilities
 			timer.Elapsed += Timer_Elapsed;
 			timer.Start();
 
+			if (Settings.Security.VerifyProcessIntegrity)
+			{
+				processIntegrityTimer.AutoReset = false;
+				processIntegrityTimer.Elapsed += ProcessIntegrityTimer_Elapsed;
+				processIntegrityTimer.Start();
+
+				Logger.Info("Started monitoring process integrity.");
+			}
+			else
+			{
+				Logger.Warn("Process integrity verification is disabled!");
+			}
+
 			Logger.Info("Started monitoring integrity.");
 		}
 
@@ -92,8 +122,88 @@ namespace SafeExamBrowser.Client.Responsibilities
 			timer.Stop();
 			timer.Elapsed -= Timer_Elapsed;
 
+			processIntegrityTimer.Stop();
+			processIntegrityTimer.Elapsed -= ProcessIntegrityTimer_Elapsed;
+
 			Logger.Info("Stopped monitoring integrity.");
 		}
+
+		private void ProcessIntegrityTimer_Elapsed(object sender, ElapsedEventArgs e)
+		{
+			VerifyProcessIntegrity();
+			processIntegrityTimer.Start();
+		}
+
+		private void VerifyProcessIntegrity()
+		{
+			try
+			{
+				var findings = processIntegrityScanner.Scan(Process.GetCurrentProcess().Id, IsManagedWindow);
+
+				if (findings.Any())
+				{
+					HandleProcessIntegrityViolation(findings);
+				}
+				else
+				{
+					Logger.Debug("Process integrity successfully verified.");
+				}
+			}
+			catch (Exception e)
+			{
+				Logger.Error("Failed to verify process integrity!", e);
+			}
+		}
+
+		private void HandleProcessIntegrityViolation(IList<IntegrityFinding> findings)
+		{
+			foreach (var finding in findings)
+			{
+				Logger.Error($"Process integrity violation: {finding}");
+
+				// Foreign windows are hidden immediately, as their content must not be accessible to the user any longer.
+				if (finding.Type == IntegrityFindingType.ForeignWindow && ShowWindow(finding.Window, SW_HIDE))
+				{
+					Logger.Info($"Hid foreign window 0x{finding.Window.ToInt64():X}.");
+				}
+			}
+
+			if (Interlocked.Exchange(ref processIntegrityViolationHandled, 1) == 1)
+			{
+				Logger.Warn("Process integrity is compromised, but the violation is already being handled.");
+			}
+			else if (coordinator.RequestSessionLock())
+			{
+				Logger.Warn($"Process integrity is compromised ({string.Join(", ", findings.Select(f => f.Type).Distinct())})!");
+
+				Task.Run(() =>
+				{
+					ShowLockScreen(text.Get(TextKey.LockScreen_RuntimeIntegrityMessage), text.Get(TextKey.LockScreen_Title), Enumerable.Empty<LockScreenOption>());
+
+					Logger.Info("Attempting to shutdown due to process integrity violation...");
+					TryRequestShutdown();
+
+					coordinator.ReleaseSessionLock();
+				});
+			}
+			else
+			{
+				Logger.Warn("Process integrity is compromised but lock screen is already active!");
+				Interlocked.Exchange(ref processIntegrityViolationHandled, 0);
+			}
+		}
+
+		/// <summary>
+		/// Determines whether the given window is a presentation source of the user interface framework of SEB. The list of presentation
+		/// sources is application-wide and can safely be enumerated from any thread.
+		/// </summary>
+		private bool IsManagedWindow(IntPtr handle)
+		{
+			return HwndSource.FromHwnd(handle) != default;
+		}
+
+		[DllImport("user32.dll")]
+		private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
 
 		private void SuspensionMonitor_SuspensionDetected()
 		{

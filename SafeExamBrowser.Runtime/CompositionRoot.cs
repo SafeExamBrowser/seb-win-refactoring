@@ -30,7 +30,9 @@ using SafeExamBrowser.Logging;
 using SafeExamBrowser.Logging.Contracts;
 using SafeExamBrowser.Monitoring;
 using SafeExamBrowser.Monitoring.Contracts;
+using SafeExamBrowser.Monitoring.Contracts.Integrity;
 using SafeExamBrowser.Monitoring.Display;
+using SafeExamBrowser.Monitoring.Integrity;
 using SafeExamBrowser.Monitoring.Suspension;
 using SafeExamBrowser.Monitoring.System;
 using SafeExamBrowser.Runtime.Communication;
@@ -134,11 +136,16 @@ namespace SafeExamBrowser.Runtime
 			responsibilities.Enqueue(new ClientResponsibility(ModuleLogger(nameof(ClientResponsibility)), messageBox, runtimeContext, runtimeWindow, shutdown));
 			responsibilities.Enqueue(new CommunicationResponsibility(ModuleLogger(nameof(CommunicationResponsibility)), runtimeContext, runtimeHost, shutdown));
 			responsibilities.Enqueue(new ErrorMessageResponsibility(appConfig, ModuleLogger(nameof(ErrorMessageResponsibility)), mailClient, runtimeContext, runtimeWindow, splashScreen, text, factory));
-			responsibilities.Enqueue(new IntegrityResponsibility(integrityModule, FIVE_SECONDS, ModuleLogger(nameof(IntegrityResponsibility)), runtimeContext, shutdown, suspensionMonitor));
+			responsibilities.Enqueue(new IntegrityResponsibility(integrityModule, FIVE_SECONDS, ModuleLogger(nameof(IntegrityResponsibility)), BuildProcessIntegrityScanner(), runtimeContext, shutdown, suspensionMonitor));
 			responsibilities.Enqueue(new ServiceResponsibility(ModuleLogger(nameof(ServiceResponsibility)), messageBox, runtimeContext, runtimeWindow, serviceProxy, shutdown));
 			responsibilities.Enqueue(new SessionResponsibility(appConfig, ModuleLogger(nameof(SessionResponsibility)), messageBox, runtimeContext, runtimeWindow, sessionSequence, shutdown, text));
 
 			return new ResponsibilityCollection<RuntimeTask>(logger, responsibilities);
+		}
+
+		private IProcessIntegrityScanner BuildProcessIntegrityScanner()
+		{
+			return new ProcessIntegrityScanner(AppDomain.CurrentDomain.BaseDirectory, TimeSpan.FromSeconds(30), ModuleLogger(nameof(ProcessIntegrityScanner)));
 		}
 
 		private SessionOperationSequence BuildSessionOperations(

@@ -53,6 +53,9 @@ namespace SafeExamBrowser.Configuration.ConfigurationData.DataMapping
 				case Keys.Security.VerifyCursorConfiguration:
 					MapVerifyCursorConfiguration(settings, value);
 					break;
+				case Keys.Security.VerifyProcessIntegrity:
+					MapVerifyProcessIntegrity(settings, value);
+					break;
 				case Keys.Security.VerifySessionIntegrity:
 					MapVerifySessionIntegrity(settings, value);
 					break;
@@ -197,6 +200,14 @@ namespace SafeExamBrowser.Configuration.ConfigurationData.DataMapping
 			if (value is bool verify)
 			{
 				settings.Security.VerifyCursorConfiguration = verify;
+			}
+		}
+
+		private void MapVerifyProcessIntegrity(AppSettings settings, object value)
+		{
+			if (value is bool verify)
+			{
+				settings.Security.VerifyProcessIntegrity = verify;
 			}
 		}
 

@@ -66,6 +66,9 @@
     <Compile Include="Display\ValidationResult.cs" />
     <Compile Include="Events\SuspensionDetectedEventHandler.cs" />
     <Compile Include="IClipboard.cs" />
+    <Compile Include="Integrity\IntegrityFinding.cs" />
+    <Compile Include="Integrity\IntegrityFindingType.cs" />
+    <Compile Include="Integrity\IProcessIntegrityScanner.cs" />
     <Compile Include="IRemoteSessionDetector.cs" />
     <Compile Include="ISuspensionMonitor.cs" />
     <Compile Include="IVirtualMachineDetector.cs" />
