@@ -28,6 +28,12 @@ namespace SafeExamBrowser.Monitoring.Integrity
 
 		internal IntPtr Handle => handle;
 		internal bool IsCurrentProcess { get; }
+
+		/// <summary>
+		/// Indicates whether some modules could not be observed completely (e.g. because they were being unloaded) and have thus been omitted.
+		/// Their code is still subject to the verification of image mappings and thread start addresses.
+		/// </summary>
+		internal bool IsIncomplete { get; private set; }
 		internal IList<LoadedModule> Modules { get; }
 		internal int ProcessId { get; }
 
@@ -41,9 +47,18 @@ namespace SafeExamBrowser.Monitoring.Integrity
 				throw new Win32Exception(Marshal.GetLastWin32Error(), $"Failed to open process with ID = {processId}!");
 			}
 
-			IsCurrentProcess = processId == Native.GetCurrentProcessId();
-			Modules = LoadModules();
-			ProcessId = processId;
+			try
+			{
+				IsCurrentProcess = processId == Native.GetCurrentProcessId();
+				Modules = LoadModules();
+				ProcessId = processId;
+			}
+			catch
+			{
+				Native.CloseHandle(handle);
+
+				throw;
+			}
 		}
 
 		public void Dispose()
@@ -146,18 +161,13 @@ namespace SafeExamBrowser.Monitoring.Integrity
 
 				for (var index = 0; index < Math.Min(handles.Length, needed / IntPtr.Size); index++)
 				{
-					var path = new StringBuilder(1024);
-
-					if (Native.GetModuleInformation(handle, handles[index], out var info, Marshal.SizeOf<Native.MODULEINFO>()))
+					if (TryLoadModule(handles[index], out var module) || TryLoadModule(handles[index], out module))
 					{
-						var length = Native.GetModuleFileNameEx(handle, handles[index], path, path.Capacity);
-
-						modules.Add(new LoadedModule
-						{
-							Base = unchecked((ulong) info.lpBaseOfDll.ToInt64()),
-							Path = length > 0 ? path.ToString(0, length) : default,
-							Size = info.SizeOfImage
-						});
+						modules.Add(module);
+					}
+					else
+					{
+						IsIncomplete = true;
 					}
 				}
 			}
@@ -167,6 +177,30 @@ namespace SafeExamBrowser.Monitoring.Integrity
 			}
 
 			return modules;
+		}
+
+		private bool TryLoadModule(IntPtr module, out LoadedModule loaded)
+		{
+			var path = new StringBuilder(1024);
+
+			loaded = default;
+
+			if (Native.GetModuleInformation(handle, module, out var info, Marshal.SizeOf<Native.MODULEINFO>()))
+			{
+				var length = Native.GetModuleFileNameEx(handle, module, path, path.Capacity);
+
+				if (length > 0)
+				{
+					loaded = new LoadedModule
+					{
+						Base = unchecked((ulong) info.lpBaseOfDll.ToInt64()),
+						Path = path.ToString(0, length),
+						Size = info.SizeOfImage
+					};
+				}
+			}
+
+			return loaded != default;
 		}
 
 		private static IList<(string Device, string Drive)> LoadDevices()

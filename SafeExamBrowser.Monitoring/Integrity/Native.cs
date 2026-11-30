@@ -137,7 +137,10 @@ namespace SafeExamBrowser.Monitoring.Integrity
 		internal static extern bool GetWindowRect(IntPtr hWnd, out RECT lpRect);
 
 		[DllImport("user32.dll", CharSet = CharSet.Unicode)]
-		internal static extern int GetWindowText(IntPtr hWnd, StringBuilder lpString, int nMaxCount);
+		internal static extern int InternalGetWindowText(IntPtr hWnd, StringBuilder pString, int cchMaxCount);
+
+		[DllImport("user32.dll")]
+		internal static extern bool IsWindow(IntPtr hWnd);
 
 		[DllImport("user32.dll")]
 		internal static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);

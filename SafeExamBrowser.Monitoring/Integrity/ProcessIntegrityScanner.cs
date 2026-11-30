@@ -59,6 +59,11 @@ namespace SafeExamBrowser.Monitoring.Integrity
 
 			using (var process = new ProcessSnapshot(processId, policy))
 			{
+				if (process.IsIncomplete)
+				{
+					logger.Debug($"Some modules of process {processId} could not be observed completely and have been omitted.");
+				}
+
 				VerifyModules(process, findings);
 				VerifyImageMappings(process, findings);
 
@@ -217,7 +222,8 @@ namespace SafeExamBrowser.Monitoring.Integrity
 					}
 				}
 
-				if (reasons.Any())
+				// A window which has been destroyed in the meantime yields invalid attributes, which are no evidence of foreign code.
+				if (reasons.Any() && IsAlive(handle, threadId, process.ProcessId))
 				{
 					var affinity = Native.GetWindowDisplayAffinity(handle, out var value) && value != Native.WDA_NONE ? $", hidden from screen capture (affinity 0x{value:X})" : string.Empty;
 					var description = $"Window '{GetText(handle)}' of class '{GetClassName(handle)}' [0x{handle.ToInt64():X}] is foreign: {string.Join(", ", reasons)}{affinity}.";
@@ -273,6 +279,11 @@ namespace SafeExamBrowser.Monitoring.Integrity
 			return false;
 		}
 
+		private static bool IsAlive(IntPtr handle, uint threadId, int processId)
+		{
+			return Native.IsWindow(handle) && Native.GetWindowThreadProcessId(handle, out var owner) == threadId && owner == processId;
+		}
+
 		private static bool HasArea(IntPtr handle)
 		{
 			return Native.GetWindowRect(handle, out var rect) && rect.Right - rect.Left > 0 && rect.Bottom - rect.Top > 0;
@@ -285,11 +296,14 @@ namespace SafeExamBrowser.Monitoring.Integrity
 			return Native.GetClassName(handle, name, name.Capacity) > 0 ? name.ToString() : string.Empty;
 		}
 
+		/// <summary>
+		/// Unlike <c>GetWindowText</c>, this does not send a message to the window and can thus not be blocked by an unresponsive thread.
+		/// </summary>
 		private static string GetText(IntPtr handle)
 		{
 			var text = new StringBuilder(256);
 
-			return Native.GetWindowText(handle, text, text.Capacity) > 0 ? text.ToString() : string.Empty;
+			return Native.InternalGetWindowText(handle, text, text.Capacity) > 0 ? text.ToString() : string.Empty;
 		}
 	}
 }

@@ -77,10 +77,15 @@ namespace SafeExamBrowser.Monitoring.Integrity
 					return true;
 				}
 
-				var key = $"{file.FullName}|{file.Length}|{file.LastWriteTimeUtc.Ticks}";
-				var signature = cache.GetOrAdd(key, _ => VerifySignature(file.FullName));
+				// The file is opened without write sharing, thus its content cannot change while its identity is determined and its signature is
+				// verified. The cache key consists of the file identity and its update sequence number, which changes with every modification.
+				using (var stream = OpenForVerification(file.FullName, out var isLocked))
+				{
+					var key = isLocked && TryGetVersion(stream.SafeFileHandle, out var version) ? version : default;
+					var signature = key != default ? cache.GetOrAdd(key, _ => VerifySignature(file.FullName, stream)) : VerifySignature(file.FullName, stream);
 
-				return signature.IsValid && (signature.IsMicrosoft || IsTrustedPublisher(signature) || AcceptUntrustedPublisher(key, file.FullName, signature));
+					return signature.IsValid && (signature.IsMicrosoft || IsTrustedPublisher(signature) || AcceptUntrustedPublisher(key ?? file.FullName, file.FullName, signature));
+				}
 			}
 			catch (Exception e)
 			{
@@ -88,6 +93,51 @@ namespace SafeExamBrowser.Monitoring.Integrity
 
 				return false;
 			}
+		}
+
+		/// <summary>
+		/// Opens the file without write sharing. If another application currently has write access, the file is opened with write sharing
+		/// and its verification result must not be cached.
+		/// </summary>
+		private static FileStream OpenForVerification(string path, out bool isLocked)
+		{
+			try
+			{
+				isLocked = true;
+
+				return new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+			}
+			catch (IOException)
+			{
+				isLocked = false;
+
+				return new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+			}
+		}
+
+		/// <summary>
+		/// Determines an immutable version identifier of the file, consisting of the volume, the file identifier and the update sequence number
+		/// of the change journal. Not available if the file system does not support a change journal.
+		/// </summary>
+		private static bool TryGetVersion(SafeHandle handle, out string version)
+		{
+			var input = new byte[] { 2, 0, 2, 0 };
+			var record = new byte[1024];
+
+			version = default;
+
+			if (GetFileInformationByHandleEx(handle, FILE_ID_INFO_CLASS, out var id, Marshal.SizeOf<FILE_ID_INFO>()) &&
+				DeviceIoControl(handle, FSCTL_READ_FILE_USN_DATA, input, input.Length, record, record.Length, out var size, IntPtr.Zero) && size >= 32)
+			{
+				var usn = BitConverter.ToInt64(record, 24);
+
+				if (usn > 0)
+				{
+					version = $"{id.VolumeSerialNumber:X}|{id.FileIdLow:X16}{id.FileIdHigh:X16}|{usn}";
+				}
+			}
+
+			return version != default;
 		}
 
 		private bool AcceptUntrustedPublisher(string key, string path, Signature signature)
@@ -140,13 +190,13 @@ namespace SafeExamBrowser.Monitoring.Integrity
 		/// Files of drivers are often signed by their vendor and additionally by Microsoft via a catalog (hardware certification), in which
 		/// case the catalog signature takes precedence.
 		/// </summary>
-		private Signature VerifySignature(string path)
+		private Signature VerifySignature(string path, FileStream stream)
 		{
-			var signature = VerifyEmbeddedSignature(path);
+			var signature = VerifyEmbeddedSignature(path, stream);
 
 			if (!signature.IsValid || !signature.IsMicrosoft)
 			{
-				var catalog = VerifyCatalogSignature(path);
+				var catalog = VerifyCatalogSignature(path, stream);
 
 				if (catalog.IsValid && (catalog.IsMicrosoft || !signature.IsValid))
 				{
@@ -162,35 +212,44 @@ namespace SafeExamBrowser.Monitoring.Integrity
 			return signature;
 		}
 
-		private Signature VerifyEmbeddedSignature(string path)
+		private Signature VerifyEmbeddedSignature(string path, FileStream stream)
 		{
 			var fileInfo = new WINTRUST_FILE_INFO
 			{
 				cbStruct = (uint) Marshal.SizeOf<WINTRUST_FILE_INFO>(),
+				hFile = stream.SafeFileHandle.DangerousGetHandle(),
 				pcwszFilePath = path
 			};
 			var fileInfoPointer = Marshal.AllocHGlobal(Marshal.SizeOf<WINTRUST_FILE_INFO>());
+			var marshalled = false;
 
 			try
 			{
+				stream.Seek(0, SeekOrigin.Begin);
 				Marshal.StructureToPtr(fileInfo, fileInfoPointer, false);
+				marshalled = true;
 
 				return Verify(WTD_CHOICE_FILE, fileInfoPointer);
 			}
 			finally
 			{
+				if (marshalled)
+				{
+					Marshal.DestroyStructure<WINTRUST_FILE_INFO>(fileInfoPointer);
+				}
+
 				Marshal.FreeHGlobal(fileInfoPointer);
 			}
 		}
 
-		private Signature VerifyCatalogSignature(string path)
+		private Signature VerifyCatalogSignature(string path, FileStream stream)
 		{
-			var signature = VerifyCatalogSignature(path, "SHA256");
+			var signature = VerifyCatalogSignature(path, stream, "SHA256");
 
-			return signature.IsValid ? signature : VerifyCatalogSignature(path, default);
+			return signature.IsValid ? signature : VerifyCatalogSignature(path, stream, default);
 		}
 
-		private Signature VerifyCatalogSignature(string path, string algorithm)
+		private Signature VerifyCatalogSignature(string path, FileStream stream, string algorithm)
 		{
 			var signature = Signature.Invalid;
 
@@ -201,21 +260,21 @@ namespace SafeExamBrowser.Monitoring.Integrity
 
 			try
 			{
-				using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+				var handle = stream.SafeFileHandle.DangerousGetHandle();
+				var size = 0;
+
+				stream.Seek(0, SeekOrigin.Begin);
+				CryptCATAdminCalcHashFromFileHandle2(context, handle, ref size, null, 0);
+
+				if (size > 0)
 				{
-					var handle = stream.SafeFileHandle.DangerousGetHandle();
-					var size = 0;
+					var hash = new byte[size];
 
-					CryptCATAdminCalcHashFromFileHandle2(context, handle, ref size, null, 0);
+					stream.Seek(0, SeekOrigin.Begin);
 
-					if (size > 0)
+					if (CryptCATAdminCalcHashFromFileHandle2(context, handle, ref size, hash, 0))
 					{
-						var hash = new byte[size];
-
-						if (CryptCATAdminCalcHashFromFileHandle2(context, handle, ref size, hash, 0))
-						{
-							signature = VerifyCatalogSignature(context, path, hash);
-						}
+						signature = VerifyCatalogSignature(context, path, hash);
 					}
 				}
 			}
@@ -256,15 +315,22 @@ namespace SafeExamBrowser.Monitoring.Integrity
 						hCatAdmin = context
 					};
 					var infoPointer = Marshal.AllocHGlobal(Marshal.SizeOf<WINTRUST_CATALOG_INFO>());
+					var marshalled = false;
 
 					try
 					{
 						Marshal.Copy(hash, 0, hashPointer, hash.Length);
 						Marshal.StructureToPtr(info, infoPointer, false);
+						marshalled = true;
 						signature = Verify(WTD_CHOICE_CATALOG, infoPointer);
 					}
 					finally
 					{
+						if (marshalled)
+						{
+							Marshal.DestroyStructure<WINTRUST_CATALOG_INFO>(infoPointer);
+						}
+
 						Marshal.FreeHGlobal(infoPointer);
 						Marshal.FreeHGlobal(hashPointer);
 					}
@@ -361,6 +427,8 @@ namespace SafeExamBrowser.Monitoring.Integrity
 			internal string Thumbprint { get; set; }
 		}
 
+		private const int FILE_ID_INFO_CLASS = 18;
+		private const uint FSCTL_READ_FILE_USN_DATA = 0x000900EB;
 		private const uint WTD_CACHE_ONLY_URL_RETRIEVAL = 0x1000;
 		private const uint WTD_CHOICE_CATALOG = 2;
 		private const uint WTD_CHOICE_FILE = 1;
@@ -370,6 +438,14 @@ namespace SafeExamBrowser.Monitoring.Integrity
 		private const uint WTD_UI_NONE = 2;
 
 		private static readonly IntPtr INVALID_HANDLE = new IntPtr(-1);
+
+		[StructLayout(LayoutKind.Sequential)]
+		private struct FILE_ID_INFO
+		{
+			public ulong VolumeSerialNumber;
+			public ulong FileIdLow;
+			public ulong FileIdHigh;
+		}
 
 		[StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
 		private struct CATALOG_INFO
@@ -420,6 +496,12 @@ namespace SafeExamBrowser.Monitoring.Integrity
 			public IntPtr hFile;
 			public IntPtr pgKnownSubject;
 		}
+
+		[DllImport("kernel32.dll", SetLastError = true)]
+		private static extern bool DeviceIoControl(SafeHandle hDevice, uint dwIoControlCode, byte[] lpInBuffer, int nInBufferSize, byte[] lpOutBuffer, int nOutBufferSize, out int lpBytesReturned, IntPtr lpOverlapped);
+
+		[DllImport("kernel32.dll", SetLastError = true)]
+		private static extern bool GetFileInformationByHandleEx(SafeHandle hFile, int FileInformationClass, out FILE_ID_INFO lpFileInformation, int dwBufferSize);
 
 		[DllImport("wintrust.dll", CharSet = CharSet.Unicode, SetLastError = true)]
 		private static extern bool CryptCATAdminAcquireContext2(out IntPtr phCatAdmin, IntPtr pgSubsystem, string pwszHashAlgorithm, IntPtr pStrongHashPolicy, uint dwFlags);

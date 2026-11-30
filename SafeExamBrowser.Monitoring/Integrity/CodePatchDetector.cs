@@ -79,15 +79,28 @@ namespace SafeExamBrowser.Monitoring.Integrity
 
 		/// <summary>
 		/// Determines whether the code of the given module is (still) identical to the last verified state, by comparing hashes. This avoids
-		/// having to keep the original images in memory and having to re-read them from disk for every verification.
+		/// having to keep the original images in memory and having to re-read them from disk for every verification. Tolerated redirections
+		/// may depend on data outside of the code (e.g. pointer slots or trampolines), thus their targets are verified again.
 		/// </summary>
 		private bool IsUnchanged(ProcessSnapshot process, LoadedModule module, ModuleState state)
 		{
 			foreach (var section in state.Sections)
 			{
-				if (!process.TryRead(module.Base + section.VirtualAddress, section.Size, out var actual) || !section.AcceptedHashes.Contains(Hash(actual)))
+				var sectionBase = module.Base + section.VirtualAddress;
+
+				if (!process.TryRead(sectionBase, section.Size, out var actual) || !section.AcceptedStates.TryGetValue(Hash(actual), out var redirections))
 				{
 					return false;
+				}
+
+				foreach (var (start, end) in redirections)
+				{
+					var coveredUntil = 0;
+
+					if (!IsTrustedRedirection(process, actual, start, end, sectionBase, ref coveredUntil))
+					{
+						return false;
+					}
 				}
 			}
 
@@ -132,9 +145,10 @@ namespace SafeExamBrowser.Monitoring.Integrity
 			{
 				var expected = image.GetRelocatedSection(section, delta);
 				var sectionState = new SectionState { Size = expected.Length, VirtualAddress = section.VirtualAddress };
+				var redirections = new List<(int, int)>();
 				var tampered = false;
 
-				sectionState.AcceptedHashes.Add(Hash(expected));
+				sectionState.AcceptedStates[Hash(expected)] = new List<(int, int)>();
 				sections.Add(sectionState);
 
 				if (!process.TryRead(module.Base + section.VirtualAddress, expected.Length, out var actual))
@@ -153,7 +167,13 @@ namespace SafeExamBrowser.Monitoring.Integrity
 						continue;
 					}
 
-					if (!IsTrustedRedirection(process, actual, Math.Max(start, coveredUntil), end, module.Base + section.VirtualAddress, ref coveredUntil))
+					var from = Math.Max(start, coveredUntil);
+
+					if (IsTrustedRedirection(process, actual, from, end, module.Base + section.VirtualAddress, ref coveredUntil))
+					{
+						redirections.Add((from, end));
+					}
+					else
 					{
 						var bytes = BitConverter.ToString(actual, start, Math.Min(end - start, 16));
 						var description = $"Code of '{Path.GetFileName(module.Path)}' at RVA 0x{address - module.Base:X} has been modified to [{bytes}] ({Describe(process, actual, start, module.Base + section.VirtualAddress)}).";
@@ -170,7 +190,7 @@ namespace SafeExamBrowser.Monitoring.Integrity
 				if (!tampered)
 				{
 					// The current content only consists of tolerated modifications (if any), thus it doesn't need to be analyzed again.
-					sectionState.AcceptedHashes.Add(Hash(actual));
+					sectionState.AcceptedStates[Hash(actual)] = redirections;
 				}
 			}
 
@@ -230,7 +250,7 @@ namespace SafeExamBrowser.Monitoring.Integrity
 		{
 			for (var candidate = start; candidate >= Math.Max(0, start - 14); candidate--)
 			{
-				if (Redirection.TryDecode(process, code, candidate, sectionBase, out var length, out var target) && candidate + length > start)
+				if (Redirection.TryDecode(process, code, candidate, sectionBase, out var length, out var target, out _) && candidate + length > start)
 				{
 					return $"redirects to {process.Attribute(new IntPtr(unchecked((long) target))).Source}";
 				}
@@ -253,7 +273,7 @@ namespace SafeExamBrowser.Monitoring.Integrity
 
 				for (var candidate = position; candidate >= Math.Max(0, position - 14) && !decoded; candidate--)
 				{
-					if (Redirection.TryDecode(process, code, candidate, sectionBase, out var length, out var target) && candidate + length > position)
+					if (Redirection.TryDecode(process, code, candidate, sectionBase, out var length, out var target, out var returns) && candidate + length > position)
 					{
 						if (!Redirection.ResolvesToTrustedImage(process, target))
 						{
@@ -262,8 +282,9 @@ namespace SafeExamBrowser.Monitoring.Integrity
 
 						position = candidate + length;
 
-						// Any padding following an unconditional transfer of control is unreachable, i.e. irrelevant.
-						while (position < code.Length && position < end && IsPadding(code[position]))
+						// Any padding following a non-returning transfer of control is unreachable, i.e. irrelevant. The code following a call
+						// is executed after its return and must thus be verified as well.
+						while (!returns && position < code.Length && position < end && IsPadding(code[position]))
 						{
 							position++;
 						}
@@ -297,7 +318,10 @@ namespace SafeExamBrowser.Monitoring.Integrity
 
 		private class SectionState
 		{
-			internal ISet<string> AcceptedHashes { get; } = new HashSet<string>();
+			/// <summary>
+			/// The hashes of all accepted states of the section, each with the ranges of the tolerated redirections it contains.
+			/// </summary>
+			internal IDictionary<string, IList<(int Start, int End)>> AcceptedStates { get; } = new Dictionary<string, IList<(int, int)>>();
 			internal int Size { get; set; }
 			internal uint VirtualAddress { get; set; }
 		}
@@ -309,6 +333,7 @@ namespace SafeExamBrowser.Monitoring.Integrity
 	internal static class Redirection
 	{
 		private const int MAX_HOPS = 3;
+		private const int MAX_LENGTH = 23;
 
 		/// <summary>
 		/// Determines whether the given target is located in a trusted image, following intermediate trampolines (i.e. redirections in
@@ -325,7 +350,8 @@ namespace SafeExamBrowser.Monitoring.Integrity
 					return origin.IsTrusted;
 				}
 
-				if (!process.TryRead(target, 16, out var code) || !TryDecode(process, code, 0, target, out _, out target))
+				// The longest supported sequence (the CLR thunk) has 23 bytes, but a shorter one may be located at the end of a memory region.
+				if (!(process.TryRead(target, MAX_LENGTH, out var code) || process.TryRead(target, 16, out code)) || !TryDecode(process, code, 0, target, out _, out target, out _))
 				{
 					return false;
 				}
@@ -334,7 +360,8 @@ namespace SafeExamBrowser.Monitoring.Integrity
 			return false;
 		}
 
-		internal static bool TryDecode(ProcessSnapshot process, byte[] code, int offset, ulong baseAddress, out int length, out ulong target)
+		/// <param name="returns">Indicates whether the transfer of control is a call, i.e. whether the subsequent code is executed as well.</param>
+		internal static bool TryDecode(ProcessSnapshot process, byte[] code, int offset, ulong baseAddress, out int length, out ulong target, out bool returns)
 		{
 			var is64 = IntPtr.Size == 8;
 			var address = baseAddress + (ulong) offset;
@@ -342,6 +369,7 @@ namespace SafeExamBrowser.Monitoring.Integrity
 
 			length = default;
 			target = default;
+			returns = default;
 
 			if (remaining < 2)
 			{
@@ -352,6 +380,7 @@ namespace SafeExamBrowser.Monitoring.Integrity
 			if ((code[offset] == 0xE9 || code[offset] == 0xE8) && remaining >= 5)
 			{
 				length = 5;
+				returns = code[offset] == 0xE8;
 				target = unchecked(address + 5 + (ulong) (long) BitConverter.ToInt32(code, offset + 1));
 
 				return true;
@@ -366,6 +395,7 @@ namespace SafeExamBrowser.Monitoring.Integrity
 				var slot = is64 ? unchecked(address + (ulong) (prefix + 6) + (ulong) (long) displacement) : unchecked((uint) displacement);
 
 				length = prefix + 6;
+				returns = code[offset + prefix + 1] == 0x15;
 
 				// The absolute target may directly follow the instruction (jmp [rip + 0]; dq target).
 				if (is64 && displacement == 0 && remaining >= prefix + 14)
@@ -379,22 +409,24 @@ namespace SafeExamBrowser.Monitoring.Integrity
 				return process.TryReadPointer(slot, out target);
 			}
 
-			// mov rax/r10/r11, imm64; ...; jmp reg (x64)
-			if (is64 && remaining >= 12 && (code[offset] == 0x48 || code[offset] == 0x49) && code[offset + 1] >= 0xB8 && code[offset + 1] <= 0xBB)
+			// mov reg, imm64; jmp reg (x64)
+			if (is64 && remaining >= 12 && (code[offset] == 0x48 || code[offset] == 0x49) && code[offset + 1] >= 0xB8 && code[offset + 1] <= 0xBF)
 			{
+				var register = GetRegister(code[offset], code[offset + 1] - 0xB8);
 				var value = BitConverter.ToUInt64(code, offset + 2);
 				var next = offset + 10;
 
 				// CLR reverse P/Invoke thunk: mov r10, imm64; mov rax, imm64; jmp rax
-				if (code[offset] == 0x49 && code[offset + 1] == 0xBA && remaining >= 23 && code[next] == 0x48 && code[next + 1] == 0xB8)
+				if (code[offset] == 0x49 && code[offset + 1] == 0xBA && remaining >= MAX_LENGTH && code[next] == 0x48 && code[next + 1] == 0xB8)
 				{
+					register = GetRegister(code[next], 0);
 					value = BitConverter.ToUInt64(code, next + 2);
 					next += 10;
 				}
 
-				if (IsJumpToRegister(code, next))
+				if (TryDecodeJumpToRegister(code, next, out var jumpLength, out var jumpRegister) && jumpRegister == register)
 				{
-					length = next - offset + (code[next] == 0xFF ? 2 : 3);
+					length = next - offset + jumpLength;
 					target = value;
 
 					return true;
@@ -433,14 +465,34 @@ namespace SafeExamBrowser.Monitoring.Integrity
 			return false;
 		}
 
-		private static bool IsJumpToRegister(byte[] code, int index)
+		/// <summary>
+		/// Determines the number of a general purpose register, including the extension bit (REX.B) of the given REX prefix.
+		/// </summary>
+		private static int GetRegister(byte rex, int register)
 		{
-			if (index + 1 < code.Length && code[index] == 0xFF && code[index + 1] >= 0xE0 && code[index + 1] <= 0xE3)
+			return register + ((rex & 0x01) != 0 ? 8 : 0);
+		}
+
+		/// <summary>
+		/// Decodes <c>[rex] jmp reg</c>, i.e. <c>FF /4</c> with a register operand.
+		/// </summary>
+		private static bool TryDecodeJumpToRegister(byte[] code, int index, out int length, out int register)
+		{
+			var rex = index < code.Length && (code[index] & 0xF0) == 0x40 ? code[index] : (byte) 0;
+			var opcode = index + (rex != 0 ? 1 : 0);
+
+			length = default;
+			register = default;
+
+			if (opcode + 1 < code.Length && code[opcode] == 0xFF && code[opcode + 1] >= 0xE0 && code[opcode + 1] <= 0xE7)
 			{
+				length = opcode - index + 2;
+				register = GetRegister(rex, code[opcode + 1] - 0xE0);
+
 				return true;
 			}
 
-			return index + 2 < code.Length && (code[index] == 0x48 || code[index] == 0x41) && code[index + 1] == 0xFF && code[index + 2] >= 0xE0 && code[index + 2] <= 0xE3;
+			return false;
 		}
 	}
 }

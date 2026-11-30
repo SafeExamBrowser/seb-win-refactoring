@@ -167,10 +167,11 @@ namespace SafeExamBrowser.Client.Responsibilities
 			{
 				Logger.Error($"Process integrity violation: {finding}");
 
-				// Foreign windows are hidden immediately, as their content must not be accessible to the user any longer.
-				if (finding.Type == IntegrityFindingType.ForeignWindow && ShowWindow(finding.Window, SW_HIDE))
+				// Foreign windows are hidden immediately, as their content must not be accessible to the user any longer. The request is posted
+				// asynchronously, so that an unresponsive window thread cannot block the verification.
+				if (finding.Type == IntegrityFindingType.ForeignWindow && ShowWindowAsync(finding.Window, SW_HIDE))
 				{
-					Logger.Info($"Hid foreign window 0x{finding.Window.ToInt64():X}.");
+					Logger.Info($"Requested to hide foreign window 0x{finding.Window.ToInt64():X}.");
 				}
 			}
 
@@ -209,7 +210,7 @@ namespace SafeExamBrowser.Client.Responsibilities
 		}
 
 		[DllImport("user32.dll")]
-		private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+		private static extern bool ShowWindowAsync(IntPtr hWnd, int nCmdShow);
 
 		private void SuspensionMonitor_SuspensionDetected()
 		{

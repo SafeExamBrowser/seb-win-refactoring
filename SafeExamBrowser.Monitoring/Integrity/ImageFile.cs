@@ -108,6 +108,10 @@ namespace SafeExamBrowser.Monitoring.Integrity
 			ImageBase = Is64Bit ? BitConverter.ToUInt64(data, optional + 24) : BitConverter.ToUInt32(data, optional + 28);
 
 			var directories = optional + (Is64Bit ? 112 : 96);
+			var directoryCount = BitConverter.ToUInt32(data, optional + (Is64Bit ? 108 : 92));
+
+			// Only directory entries which are declared and fit within the optional header are present.
+			directoryCount = (uint) Math.Min(directoryCount, Math.Max(0, (optional + optionalHeaderSize - directories) / 8));
 			var sections = new List<Section>();
 			var sectionTable = optional + optionalHeaderSize;
 
@@ -131,8 +135,12 @@ namespace SafeExamBrowser.Monitoring.Integrity
 				.Where(s => s.RawOffset + Math.Min(s.Size, s.RawSize) <= data.Length)
 				.ToList();
 
-			relocations = ParseRelocations(sections, directories);
-			ParseLoadConfiguration(sections, directories);
+			relocations = directoryCount > IMAGE_DIRECTORY_ENTRY_BASERELOC ? ParseRelocations(sections, directories) : new List<(uint, ushort)>();
+
+			if (directoryCount > IMAGE_DIRECTORY_ENTRY_LOAD_CONFIG)
+			{
+				ParseLoadConfiguration(sections, directories);
+			}
 
 			return true;
 		}
@@ -194,9 +202,13 @@ namespace SafeExamBrowser.Monitoring.Integrity
 			}
 		}
 
+		/// <summary>
+		/// Maps the given address to the file, provided it lies within the data of a section which is actually stored in the file (i.e. not in
+		/// the zero-filled tail of a section).
+		/// </summary>
 		private bool TryGetOffset(IList<Section> sections, uint rva, out long offset)
 		{
-			var section = sections.FirstOrDefault(s => rva >= s.VirtualAddress && rva < s.VirtualAddress + Math.Max(s.VirtualSize, s.RawSize));
+			var section = sections.FirstOrDefault(s => rva >= s.VirtualAddress && rva < s.VirtualAddress + Math.Min(s.Size, s.RawSize));
 
 			offset = section != default ? section.RawOffset + (rva - section.VirtualAddress) : default;
 
