@@ -51,9 +51,11 @@ namespace SafeExamBrowser.Monitoring.Integrity
 			this.policy = new ModuleTrustPolicy(installationDirectory, logger);
 		}
 
-		public IList<IntegrityFinding> Scan(int processId, Func<IntPtr, bool> isManagedWindow = default)
+		public IList<IntegrityFinding> Scan(int processId, ScanOptions options)
 		{
 			var findings = new List<IntegrityFinding>();
+
+			policy.Configure(options);
 
 			using (var process = new ProcessSnapshot(processId, policy))
 			{
@@ -62,10 +64,7 @@ namespace SafeExamBrowser.Monitoring.Integrity
 
 				var threads = VerifyThreads(process, findings);
 
-				if (process.IsCurrentProcess)
-				{
-					VerifyWindows(process, threads, isManagedWindow, findings);
-				}
+				VerifyWindows(process, threads, options?.IsManagedWindow, findings);
 
 				if (DateTime.UtcNow - lastCodeVerification.GetOrAdd(processId, DateTime.MinValue) >= codeVerificationInterval)
 				{
@@ -122,9 +121,10 @@ namespace SafeExamBrowser.Monitoring.Integrity
 			}
 		}
 
-		private IDictionary<uint, AddressOrigin> VerifyThreads(ProcessSnapshot process, IList<IntegrityFinding> findings)
+		/// <returns>All threads of the process with the origin of their start address, if it could be determined.</returns>
+		private IDictionary<uint, AddressOrigin?> VerifyThreads(ProcessSnapshot process, IList<IntegrityFinding> findings)
 		{
-			var threads = new Dictionary<uint, AddressOrigin>();
+			var threads = new Dictionary<uint, AddressOrigin?>();
 			var snapshot = Native.CreateToolhelp32Snapshot(Native.TH32CS_SNAPTHREAD, 0);
 
 			if (snapshot == Native.INVALID_HANDLE_VALUE)
@@ -140,7 +140,14 @@ namespace SafeExamBrowser.Monitoring.Integrity
 
 				for (var success = Native.Thread32First(snapshot, ref entry); success; success = Native.Thread32Next(snapshot, ref entry))
 				{
-					if (entry.th32OwnerProcessID == process.ProcessId && TryGetStartAddress(entry.th32ThreadID, out var start))
+					if (entry.th32OwnerProcessID != process.ProcessId)
+					{
+						continue;
+					}
+
+					threads[entry.th32ThreadID] = default;
+
+					if (TryGetStartAddress(entry.th32ThreadID, out var start))
 					{
 						var origin = process.Attribute(start);
 
@@ -161,46 +168,53 @@ namespace SafeExamBrowser.Monitoring.Integrity
 			return threads;
 		}
 
-		private void VerifyWindows(ProcessSnapshot process, IDictionary<uint, AddressOrigin> threads, Func<IntPtr, bool> isManagedWindow, IList<IntegrityFinding> findings)
+		/// <summary>
+		/// The windows are enumerated per thread, as the process may run on a different desktop than the caller (e.g. with kiosk mode
+		/// <c>CreateNewDesktop</c>). If the caller runs in another user session (e.g. as service), no windows are accessible. For another
+		/// process, the window class and the creating thread are verified, as the window procedure is not accessible.
+		/// </summary>
+		private void VerifyWindows(ProcessSnapshot process, IDictionary<uint, AddressOrigin?> threads, Func<IntPtr, bool> isManagedWindow, IList<IntegrityFinding> findings)
 		{
 			var windows = new List<(IntPtr Handle, uint ThreadId)>();
 
-			Native.EnumWindows((handle, _) =>
+			foreach (var threadId in threads.Keys)
 			{
-				var threadId = Native.GetWindowThreadProcessId(handle, out var processId);
-
-				if (processId == process.ProcessId && Native.IsWindowVisible(handle) && HasArea(handle))
+				Native.EnumThreadWindows(threadId, (handle, _) =>
 				{
-					windows.Add((handle, threadId));
-				}
+					if (Native.IsWindowVisible(handle) && HasArea(handle))
+					{
+						windows.Add((handle, threadId));
+					}
 
-				return true;
-			}, IntPtr.Zero);
+					return true;
+				}, IntPtr.Zero);
+			}
 
 			foreach (var (handle, threadId) in windows)
 			{
 				var reasons = new List<string>();
 				var classModule = process.Attribute(Native.GetClassModule(handle));
-				var procedure = Native.GetWindowProcedure(handle);
-				var procedureOrigin = process.Attribute(procedure);
 
 				if (!classModule.IsTrusted)
 				{
 					reasons.Add($"window class registered by {classModule.Source}");
 				}
 
-				if (threads.TryGetValue(threadId, out var thread) && !thread.IsTrusted)
+				if (threads.TryGetValue(threadId, out var thread) && thread.HasValue && !thread.Value.IsTrusted)
 				{
-					reasons.Add($"created by thread {threadId} started in {thread.Source}");
+					reasons.Add($"created by thread {threadId} started in {thread.Value.Source}");
 				}
 
-				if (procedureOrigin.IsImage && !procedureOrigin.IsTrusted)
+				// The window procedure of a window of another process is not accessible.
+				if (process.IsCurrentProcess)
 				{
-					reasons.Add($"window procedure in {procedureOrigin.Source}");
-				}
-				else if (!procedureOrigin.IsImage && !IsManagedWindow(process, handle, procedure, isManagedWindow))
-				{
-					reasons.Add($"window procedure in {procedureOrigin.Source}");
+					var procedure = Native.GetWindowProcedure(handle);
+					var procedureOrigin = process.Attribute(procedure);
+
+					if (procedureOrigin.IsImage ? !procedureOrigin.IsTrusted : !IsManagedWindow(process, handle, procedure, isManagedWindow))
+					{
+						reasons.Add($"window procedure in {procedureOrigin.Source}");
+					}
 				}
 
 				if (reasons.Any())

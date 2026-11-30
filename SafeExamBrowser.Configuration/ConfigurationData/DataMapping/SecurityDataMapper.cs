@@ -38,6 +38,9 @@ namespace SafeExamBrowser.Configuration.ConfigurationData.DataMapping
 				case Keys.Security.AllowWindowCapture:
 					MapAllowWindowCapture(settings, value);
 					break;
+				case Keys.Security.BlockUntrustedModulePublishers:
+					MapBlockUntrustedModulePublishers(settings, value);
+					break;
 				case Keys.Security.ClipboardPolicy:
 					MapClipboardPolicy(settings, value);
 					break;
@@ -49,6 +52,9 @@ namespace SafeExamBrowser.Configuration.ConfigurationData.DataMapping
 					break;
 				case Keys.Security.ReconfigurationUrl:
 					MapReconfigurationUrl(settings, value);
+					break;
+				case Keys.Security.TrustedModulePublishers:
+					MapTrustedModulePublishers(settings, value);
 					break;
 				case Keys.Security.VerifyCursorConfiguration:
 					MapVerifyCursorConfiguration(settings, value);
@@ -108,6 +114,25 @@ namespace SafeExamBrowser.Configuration.ConfigurationData.DataMapping
 			if (value is bool allow)
 			{
 				settings.Security.AllowWindowCapture = allow;
+			}
+		}
+
+		private void MapBlockUntrustedModulePublishers(AppSettings settings, object value)
+		{
+			if (value is bool block)
+			{
+				settings.Security.BlockUntrustedModulePublishers = block;
+			}
+		}
+
+		private void MapTrustedModulePublishers(AppSettings settings, object value)
+		{
+			if (value is IList<object> publishers)
+			{
+				foreach (var publisher in publishers.OfType<string>().Where(p => !string.IsNullOrWhiteSpace(p)))
+				{
+					settings.Security.TrustedModulePublishers.Add(publisher.Trim());
+				}
 			}
 		}
 

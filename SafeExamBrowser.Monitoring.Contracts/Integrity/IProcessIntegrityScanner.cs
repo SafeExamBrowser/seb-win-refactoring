@@ -6,7 +6,6 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/.
  */
 
-using System;
 using System.Collections.Generic;
 
 namespace SafeExamBrowser.Monitoring.Contracts.Integrity
@@ -21,9 +20,9 @@ namespace SafeExamBrowser.Monitoring.Contracts.Integrity
 	public interface IProcessIntegrityScanner
 	{
 		/// <summary>
-		/// Scans the specified process for foreign code. Window-related checks are only performed if the process is the current process,
-		/// in which case <paramref name="isManagedWindow"/> (if specified) is used to identify windows created by the .NET runtime of SEB.
+		/// Scans the specified process for foreign code. The process may be the current or another process. Windows are only verified if
+		/// they are accessible, i.e. if the caller runs in the same user session as the process.
 		/// </summary>
-		IList<IntegrityFinding> Scan(int processId, Func<IntPtr, bool> isManagedWindow = default);
+		IList<IntegrityFinding> Scan(int processId, ScanOptions options);
 	}
 }

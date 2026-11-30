@@ -92,7 +92,7 @@ namespace SafeExamBrowser.Monitoring.Integrity
 		internal static extern IntPtr CreateToolhelp32Snapshot(uint dwFlags, uint th32ProcessID);
 
 		[DllImport("user32.dll")]
-		internal static extern bool EnumWindows(EnumWindowsProc lpEnumFunc, IntPtr lParam);
+		internal static extern bool EnumThreadWindows(uint dwThreadId, EnumWindowsProc lpfn, IntPtr lParam);
 
 		[DllImport("kernel32.dll", EntryPoint = "K32EnumProcessModulesEx", SetLastError = true)]
 		internal static extern bool EnumProcessModulesEx(IntPtr hProcess, [Out] IntPtr[] lphModule, int cb, out int lpcbNeeded, int dwFilterFlag);

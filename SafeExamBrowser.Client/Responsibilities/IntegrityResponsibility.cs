@@ -138,7 +138,13 @@ namespace SafeExamBrowser.Client.Responsibilities
 		{
 			try
 			{
-				var findings = processIntegrityScanner.Scan(Process.GetCurrentProcess().Id, IsManagedWindow);
+				var options = new ScanOptions
+				{
+					BlockUntrustedPublishers = Settings.Security.BlockUntrustedModulePublishers,
+					IsManagedWindow = IsManagedWindow,
+					TrustedPublishers = Settings.Security.TrustedModulePublishers
+				};
+				var findings = processIntegrityScanner.Scan(Process.GetCurrentProcess().Id, options);
 
 				if (findings.Any())
 				{

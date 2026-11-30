@@ -266,12 +266,14 @@ namespace SafeExamBrowser.Configuration.ConfigurationData
 			internal const string AllowTermination = "allowQuit";
 			internal const string AllowVirtualMachine = "allowVirtualMachine";
 			internal const string AllowWindowCapture = "allowScreenSharing";
+			internal const string BlockUntrustedModulePublishers = "processIntegrityBlockUntrustedPublishers";
 			internal const string ClipboardPolicy = "clipboardPolicy";
 			internal const string DisableSessionChangeLockScreen = "disableSessionChangeLockScreen";
 			internal const string KioskModeCreateNewDesktop = "createNewDesktop";
 			internal const string KioskModeDisableExplorerShell = "killExplorerShell";
 			internal const string QuitPasswordHash = "hashedQuitPassword";
 			internal const string ReconfigurationUrl = "examSessionReconfigureConfigURL";
+			internal const string TrustedModulePublishers = "processIntegrityTrustedPublishers";
 			internal const string VerifyCursorConfiguration = "enableCursorVerification";
 			internal const string VerifyProcessIntegrity = "enableProcessIntegrityVerification";
 			internal const string VerifySessionIntegrity = "enableSessionVerification";

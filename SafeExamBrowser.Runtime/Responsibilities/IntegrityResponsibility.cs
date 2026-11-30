@@ -98,7 +98,8 @@ namespace SafeExamBrowser.Runtime.Responsibilities
 		private void VerifyClientProcessIntegrity()
 		{
 			var client = Context.ClientProcess;
-			var enabled = Session?.Settings.Security.VerifyProcessIntegrity == true;
+			var settings = Session?.Settings.Security;
+			var enabled = settings?.VerifyProcessIntegrity == true;
 
 			if (!enabled || client == default || client.HasTerminated || processIntegrityViolationHandled)
 			{
@@ -107,7 +108,12 @@ namespace SafeExamBrowser.Runtime.Responsibilities
 
 			try
 			{
-				var findings = processIntegrityScanner.Scan(client.Id);
+				var options = new ScanOptions
+				{
+					BlockUntrustedPublishers = settings.BlockUntrustedModulePublishers,
+					TrustedPublishers = settings.TrustedModulePublishers
+				};
+				var findings = processIntegrityScanner.Scan(client.Id, options);
 
 				if (findings.Any())
 				{

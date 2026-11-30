@@ -69,6 +69,7 @@
     <Compile Include="Integrity\IntegrityFinding.cs" />
     <Compile Include="Integrity\IntegrityFindingType.cs" />
     <Compile Include="Integrity\IProcessIntegrityScanner.cs" />
+    <Compile Include="Integrity\ScanOptions.cs" />
     <Compile Include="IRemoteSessionDetector.cs" />
     <Compile Include="ISuspensionMonitor.cs" />
     <Compile Include="IVirtualMachineDetector.cs" />

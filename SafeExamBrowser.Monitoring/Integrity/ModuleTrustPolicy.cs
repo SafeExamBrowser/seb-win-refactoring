@@ -8,32 +8,52 @@
 
 using System;
 using System.Collections.Concurrent;
+using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography.X509Certificates;
+using System.Text.RegularExpressions;
 using SafeExamBrowser.Logging.Contracts;
+using SafeExamBrowser.Monitoring.Contracts.Integrity;
 
 namespace SafeExamBrowser.Monitoring.Integrity
 {
 	/// <summary>
 	/// Determines whether a module file is trustworthy. A module is trusted if it is located in the installation directory of SEB (whose
 	/// integrity is verified separately by the integrity module), or if it carries a valid Authenticode signature (either embedded or via
-	/// a system catalog, as is the case for most files of the operating system). Results are cached per file version.
+	/// a system catalog, as is the case for most files of the operating system) of Microsoft or of a configured publisher. Modules with a
+	/// valid signature of any other publisher are logged and, depending on the configuration, either accepted or rejected. Results are
+	/// cached per file version.
 	/// </summary>
 	internal class ModuleTrustPolicy
 	{
+		private static readonly Regex MICROSOFT = new Regex(@"(^|,\s*)O=Microsoft Corporation(\s*,|$)", RegexOptions.IgnoreCase);
 		private static readonly Guid WINTRUST_ACTION_GENERIC_VERIFY_V2 = new Guid("00AAC56B-CD44-11d0-8CC2-00C04FC295EE");
 
-		private readonly ConcurrentDictionary<string, bool> cache;
+		private readonly ConcurrentDictionary<string, Signature> cache;
 		private readonly string installationDirectory;
 		private readonly ILogger logger;
 		private readonly string nativeImageDirectory;
+		private readonly ConcurrentDictionary<string, bool> reported;
+
+		private bool blockUntrustedPublishers;
+		private IList<string> trustedPublishers;
 
 		internal ModuleTrustPolicy(string installationDirectory, ILogger logger)
 		{
-			this.cache = new ConcurrentDictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+			this.cache = new ConcurrentDictionary<string, Signature>(StringComparer.OrdinalIgnoreCase);
 			this.installationDirectory = Normalize(installationDirectory);
 			this.logger = logger;
 			this.nativeImageDirectory = Normalize(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "assembly"));
+			this.reported = new ConcurrentDictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+			this.trustedPublishers = new List<string>();
+		}
+
+		internal void Configure(ScanOptions options)
+		{
+			blockUntrustedPublishers = options?.BlockUntrustedPublishers == true;
+			trustedPublishers = options?.TrustedPublishers?.Where(p => !string.IsNullOrWhiteSpace(p)).Select(p => p.Trim()).ToList() ?? new List<string>();
 		}
 
 		internal bool IsTrusted(string path)
@@ -58,8 +78,9 @@ namespace SafeExamBrowser.Monitoring.Integrity
 				}
 
 				var key = $"{file.FullName}|{file.Length}|{file.LastWriteTimeUtc.Ticks}";
+				var signature = cache.GetOrAdd(key, _ => VerifySignature(file.FullName));
 
-				return cache.GetOrAdd(key, _ => VerifySignature(file.FullName));
+				return signature.IsValid && (signature.IsMicrosoft || IsTrustedPublisher(signature) || AcceptUntrustedPublisher(key, file.FullName, signature));
 			}
 			catch (Exception e)
 			{
@@ -67,6 +88,28 @@ namespace SafeExamBrowser.Monitoring.Integrity
 
 				return false;
 			}
+		}
+
+		private bool AcceptUntrustedPublisher(string key, string path, Signature signature)
+		{
+			var block = blockUntrustedPublishers;
+
+			if (reported.TryAdd($"{key}|{block}", true))
+			{
+				var action = block ? "it is thus not trusted" : "it is accepted, as untrusted publishers are not blocked";
+
+				logger.Warn($"Module '{path}' is signed by '{signature.Publisher}' (thumbprint {signature.Thumbprint}), which is not a trusted publisher - {action}.");
+			}
+
+			return !block;
+		}
+
+		private bool IsTrustedPublisher(Signature signature)
+		{
+			return trustedPublishers.Any(p =>
+				p.Equals(signature.Publisher, StringComparison.OrdinalIgnoreCase) ||
+				p.Equals(signature.Organization, StringComparison.OrdinalIgnoreCase) ||
+				p.Replace(" ", string.Empty).Equals(signature.Thumbprint, StringComparison.OrdinalIgnoreCase));
 		}
 
 		/// <summary>
@@ -93,19 +136,33 @@ namespace SafeExamBrowser.Monitoring.Integrity
 			return string.IsNullOrWhiteSpace(directory) ? default : Path.GetFullPath(directory).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
 		}
 
-		private bool VerifySignature(string path)
+		/// <summary>
+		/// Files of drivers are often signed by their vendor and additionally by Microsoft via a catalog (hardware certification), in which
+		/// case the catalog signature takes precedence.
+		/// </summary>
+		private Signature VerifySignature(string path)
 		{
-			var valid = VerifyEmbeddedSignature(path) || VerifyCatalogSignature(path);
+			var signature = VerifyEmbeddedSignature(path);
 
-			if (!valid)
+			if (!signature.IsValid || !signature.IsMicrosoft)
+			{
+				var catalog = VerifyCatalogSignature(path);
+
+				if (catalog.IsValid && (catalog.IsMicrosoft || !signature.IsValid))
+				{
+					signature = catalog;
+				}
+			}
+
+			if (!signature.IsValid)
 			{
 				logger.Warn($"Module '{path}' does not have a valid code signature!");
 			}
 
-			return valid;
+			return signature;
 		}
 
-		private bool VerifyEmbeddedSignature(string path)
+		private Signature VerifyEmbeddedSignature(string path)
 		{
 			var fileInfo = new WINTRUST_FILE_INFO
 			{
@@ -126,18 +183,20 @@ namespace SafeExamBrowser.Monitoring.Integrity
 			}
 		}
 
-		private bool VerifyCatalogSignature(string path)
+		private Signature VerifyCatalogSignature(string path)
 		{
-			return VerifyCatalogSignature(path, "SHA256") || VerifyCatalogSignature(path, default);
+			var signature = VerifyCatalogSignature(path, "SHA256");
+
+			return signature.IsValid ? signature : VerifyCatalogSignature(path, default);
 		}
 
-		private bool VerifyCatalogSignature(string path, string algorithm)
+		private Signature VerifyCatalogSignature(string path, string algorithm)
 		{
-			var valid = false;
+			var signature = Signature.Invalid;
 
 			if (!CryptCATAdminAcquireContext2(out var context, IntPtr.Zero, algorithm, IntPtr.Zero, 0))
 			{
-				return false;
+				return signature;
 			}
 
 			try
@@ -155,7 +214,7 @@ namespace SafeExamBrowser.Monitoring.Integrity
 
 						if (CryptCATAdminCalcHashFromFileHandle2(context, handle, ref size, hash, 0))
 						{
-							valid = VerifyCatalogSignature(context, path, hash);
+							signature = VerifyCatalogSignature(context, path, hash);
 						}
 					}
 				}
@@ -165,17 +224,17 @@ namespace SafeExamBrowser.Monitoring.Integrity
 				CryptCATAdminReleaseContext(context, 0);
 			}
 
-			return valid;
+			return signature;
 		}
 
-		private bool VerifyCatalogSignature(IntPtr context, string path, byte[] hash)
+		private Signature VerifyCatalogSignature(IntPtr context, string path, byte[] hash)
 		{
-			var valid = false;
+			var signature = Signature.Invalid;
 			var catalog = CryptCATAdminEnumCatalogFromHash(context, hash, (uint) hash.Length, 0, IntPtr.Zero);
 
 			if (catalog == IntPtr.Zero)
 			{
-				return false;
+				return signature;
 			}
 
 			try
@@ -202,7 +261,7 @@ namespace SafeExamBrowser.Monitoring.Integrity
 					{
 						Marshal.Copy(hash, 0, hashPointer, hash.Length);
 						Marshal.StructureToPtr(info, infoPointer, false);
-						valid = Verify(WTD_CHOICE_CATALOG, infoPointer);
+						signature = Verify(WTD_CHOICE_CATALOG, infoPointer);
 					}
 					finally
 					{
@@ -216,10 +275,10 @@ namespace SafeExamBrowser.Monitoring.Integrity
 				CryptCATAdminReleaseCatalogContext(context, catalog, 0);
 			}
 
-			return valid;
+			return signature;
 		}
 
-		private bool Verify(uint choice, IntPtr info)
+		private Signature Verify(uint choice, IntPtr info)
 		{
 			var action = WINTRUST_ACTION_GENERIC_VERIFY_V2;
 			var data = new WINTRUST_DATA
@@ -234,10 +293,72 @@ namespace SafeExamBrowser.Monitoring.Integrity
 			};
 			var result = WinVerifyTrust(INVALID_HANDLE, ref action, ref data);
 
+			var signature = result == 0 ? ReadSigner(data.hWVTStateData) : Signature.Invalid;
+
 			data.dwStateAction = WTD_STATEACTION_CLOSE;
 			WinVerifyTrust(INVALID_HANDLE, ref action, ref data);
 
-			return result == 0;
+			return signature;
+		}
+
+		/// <summary>
+		/// Reads the certificate chain of the primary signer from the verification state. The memory layout of <c>CRYPT_PROVIDER_SGNR</c>
+		/// (pointer to the chain at offset 16) and <c>CRYPT_PROVIDER_CERT</c> (certificate context after the size field) is identical for
+		/// 32-bit and 64-bit processes, apart from the pointer alignment.
+		/// </summary>
+		private Signature ReadSigner(IntPtr state)
+		{
+			try
+			{
+				var provider = WTHelperProvDataFromStateData(state);
+				var signer = provider != IntPtr.Zero ? WTHelperGetProvSignerFromChain(provider, 0, false, 0) : IntPtr.Zero;
+
+				if (signer != IntPtr.Zero)
+				{
+					var count = Marshal.ReadInt32(signer, 12);
+					var chain = Marshal.ReadIntPtr(signer, 16);
+
+					if (count > 0 && chain != IntPtr.Zero)
+					{
+						var stride = Marshal.ReadInt32(chain);
+						var leaf = new X509Certificate2(Marshal.ReadIntPtr(chain, IntPtr.Size));
+						var issuer = count > 1 ? new X509Certificate2(Marshal.ReadIntPtr(chain + stride, IntPtr.Size)) : default;
+
+						return new Signature
+						{
+							IsMicrosoft = MICROSOFT.IsMatch(leaf.Subject) && issuer != default && MICROSOFT.IsMatch(issuer.Subject),
+							IsValid = true,
+							Organization = GetAttribute(leaf, "O"),
+							Publisher = leaf.GetNameInfo(X509NameType.SimpleName, false),
+							Thumbprint = leaf.Thumbprint
+						};
+					}
+				}
+			}
+			catch (Exception e)
+			{
+				logger.Error("Failed to read the signer of a valid code signature!", e);
+			}
+
+			return new Signature { IsValid = true, Publisher = "<unknown>", Thumbprint = "<unknown>" };
+		}
+
+		private static string GetAttribute(X509Certificate2 certificate, string name)
+		{
+			var match = Regex.Match(certificate.Subject, $@"(^|,\s*){name}=(""(?<value>[^""]*)""|(?<value>[^,]*))");
+
+			return match.Success ? match.Groups["value"].Value.Trim() : default;
+		}
+
+		private struct Signature
+		{
+			internal static readonly Signature Invalid = default;
+
+			internal bool IsMicrosoft { get; set; }
+			internal bool IsValid { get; set; }
+			internal string Organization { get; set; }
+			internal string Publisher { get; set; }
+			internal string Thumbprint { get; set; }
 		}
 
 		private const uint WTD_CACHE_ONLY_URL_RETRIEVAL = 0x1000;
@@ -317,6 +438,12 @@ namespace SafeExamBrowser.Monitoring.Integrity
 
 		[DllImport("wintrust.dll", CharSet = CharSet.Unicode, SetLastError = true)]
 		private static extern bool CryptCATCatalogInfoFromContext(IntPtr hCatInfo, ref CATALOG_INFO psCatInfo, uint dwFlags);
+
+		[DllImport("wintrust.dll")]
+		private static extern IntPtr WTHelperGetProvSignerFromChain(IntPtr pProvData, uint idxSigner, bool fCounterSigner, uint idxCounterSigner);
+
+		[DllImport("wintrust.dll")]
+		private static extern IntPtr WTHelperProvDataFromStateData(IntPtr hStateData);
 
 		[DllImport("wintrust.dll", SetLastError = true)]
 		private static extern int WinVerifyTrust(IntPtr hwnd, ref Guid pgActionID, ref WINTRUST_DATA pWVTData);

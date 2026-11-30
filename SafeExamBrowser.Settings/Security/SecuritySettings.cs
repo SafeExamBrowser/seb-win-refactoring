@@ -33,6 +33,12 @@ namespace SafeExamBrowser.Settings.Security
 		public bool AllowReconfiguration { get; set; }
 
 		/// <summary>
+		/// Determines whether modules with a valid code signature of a publisher other than Microsoft or one of the
+		/// <see cref="TrustedModulePublishers"/> are considered a process integrity violation. If disabled, such modules are only logged.
+		/// </summary>
+		public bool BlockUntrustedModulePublishers { get; set; }
+
+		/// <summary>
 		/// Determines whether the user may use the sticky keys feature of the operating system.
 		/// </summary>
 		public bool AllowStickyKeys { get; set; }
@@ -74,6 +80,12 @@ namespace SafeExamBrowser.Settings.Security
 		public string ReconfigurationUrl { get; set; }
 
 		/// <summary>
+		/// The publishers whose code signature is trusted for modules loaded into SEB, in addition to Microsoft. An entry matches the common
+		/// name or organization of the signing certificate, or its thumbprint.
+		/// </summary>
+		public IList<string> TrustedModulePublishers { get; set; }
+
+		/// <summary>
 		/// Determines whether the cursor configuration will be verified during session initialization.
 		/// </summary>
 		public bool VerifyCursorConfiguration { get; set; }
@@ -101,6 +113,7 @@ namespace SafeExamBrowser.Settings.Security
 
 		public SecuritySettings()
 		{
+			TrustedModulePublishers = new List<string>();
 			VersionRestrictions = new List<VersionRestriction>();
 		}
 	}
