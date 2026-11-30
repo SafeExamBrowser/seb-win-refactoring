@@ -185,12 +185,21 @@ namespace SafeExamBrowser.Client.Responsibilities
 
 				Task.Run(() =>
 				{
-					ShowLockScreen(text.Get(TextKey.LockScreen_RuntimeIntegrityMessage), text.Get(TextKey.LockScreen_Title), Enumerable.Empty<LockScreenOption>());
+					try
+					{
+						ShowLockScreen(text.Get(TextKey.LockScreen_RuntimeIntegrityMessage), text.Get(TextKey.LockScreen_Title), Enumerable.Empty<LockScreenOption>());
 
-					Logger.Info("Attempting to shutdown due to process integrity violation...");
-					TryRequestShutdown();
-
-					coordinator.ReleaseSessionLock();
+						Logger.Info("Attempting to shutdown due to process integrity violation...");
+						TryRequestShutdown();
+					}
+					catch (Exception e)
+					{
+						Logger.Error("Failed to handle process integrity violation!", e);
+					}
+					finally
+					{
+						coordinator.ReleaseSessionLock();
+					}
 				});
 			}
 			else

@@ -9,6 +9,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -107,7 +108,7 @@ namespace SafeExamBrowser.Monitoring.Integrity
 				{
 					var path = process.GetMappedFileName(info.AllocationBase);
 
-					if (path == default || !policy.IsTrusted(path))
+					if (path == default || !policy.IsTrusted(path, process.ReadHeader(info.AllocationBase)))
 					{
 						findings.Add(new IntegrityFinding(IntegrityFindingType.HiddenImage, $"Executable image '{path ?? "<unknown>"}' at 0x{allocationBase:X} is not registered with the loader."));
 					}
@@ -132,11 +133,10 @@ namespace SafeExamBrowser.Monitoring.Integrity
 			var threads = new Dictionary<uint, AddressOrigin?>();
 			var snapshot = Native.CreateToolhelp32Snapshot(Native.TH32CS_SNAPTHREAD, 0);
 
+			// Without the threads, neither threads nor windows can be verified, thus the scan must not be considered successful.
 			if (snapshot == Native.INVALID_HANDLE_VALUE)
 			{
-				logger.Warn($"Failed to create thread snapshot (error {Marshal.GetLastWin32Error()})!");
-
-				return threads;
+				throw new Win32Exception(Marshal.GetLastWin32Error(), "Failed to create thread snapshot!");
 			}
 
 			try

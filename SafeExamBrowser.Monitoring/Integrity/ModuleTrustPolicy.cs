@@ -56,7 +56,11 @@ namespace SafeExamBrowser.Monitoring.Integrity
 			trustedPublishers = options?.TrustedPublishers?.Where(p => !string.IsNullOrWhiteSpace(p)).Select(p => p.Trim()).ToList() ?? new List<string>();
 		}
 
-		internal bool IsTrusted(string path)
+		/// <param name="mappedHeader">
+		/// The header of the image as mapped in memory, if the file is loaded as image. Since a mapped file may be renamed and replaced by
+		/// another file, its identity with the file at the given path is verified. An empty array indicates an inaccessible header.
+		/// </param>
+		internal bool IsTrusted(string path, byte[] mappedHeader = default)
 		{
 			if (string.IsNullOrWhiteSpace(path))
 			{
@@ -81,6 +85,13 @@ namespace SafeExamBrowser.Monitoring.Integrity
 				// verified. The cache key consists of the file identity and its update sequence number, which changes with every modification.
 				using (var stream = OpenForVerification(file.FullName, out var isLocked))
 				{
+					if (mappedHeader != default && !IsSameImage(stream, mappedHeader))
+					{
+						logger.Warn($"Module '{file.FullName}' does not match the image loaded in memory!");
+
+						return false;
+					}
+
 					var key = isLocked && TryGetVersion(stream.SafeFileHandle, out var version) ? version : default;
 					var signature = key != default ? cache.GetOrAdd(key, _ => VerifySignature(file.FullName, stream)) : VerifySignature(file.FullName, stream);
 
@@ -93,6 +104,45 @@ namespace SafeExamBrowser.Monitoring.Integrity
 
 				return false;
 			}
+		}
+
+		/// <summary>
+		/// Compares the identifying fields of the PE headers (machine, number of sections, time stamp, entry point, image size and checksum),
+		/// which the loader does not modify.
+		/// </summary>
+		private static bool IsSameImage(FileStream stream, byte[] mapped)
+		{
+			var file = new byte[mapped.Length];
+
+			stream.Seek(0, SeekOrigin.Begin);
+
+			var length = stream.Read(file, 0, file.Length);
+
+			if (mapped.Length < 0x40 || length < 0x40)
+			{
+				return false;
+			}
+
+			var header = BitConverter.ToInt32(mapped, 0x3C);
+			var fields = new[] { (4, 2), (6, 2), (8, 4), (24 + 16, 4), (24 + 56, 4), (24 + 64, 4) };
+
+			if (header <= 0 || header + 24 + 68 > Math.Min(length, mapped.Length) || BitConverter.ToInt32(file, 0x3C) != header)
+			{
+				return false;
+			}
+
+			foreach (var (offset, size) in fields)
+			{
+				for (var index = header + offset; index < header + offset + size; index++)
+				{
+					if (file[index] != mapped[index])
+					{
+						return false;
+					}
+				}
+			}
+
+			return true;
 		}
 
 		/// <summary>

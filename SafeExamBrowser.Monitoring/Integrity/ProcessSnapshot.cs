@@ -84,7 +84,7 @@ namespace SafeExamBrowser.Monitoring.Integrity
 				{
 					var path = GetMappedFileName(info.AllocationBase);
 
-					return new AddressOrigin(path ?? "<unknown image>", path != default && policy.IsTrusted(path), true);
+					return new AddressOrigin(path ?? "<unknown image>", path != default && policy.IsTrusted(path, ReadHeader(info.AllocationBase)), true);
 				}
 
 				return new AddressOrigin($"<unbacked memory at 0x{info.AllocationBase.ToInt64():X}>", false, false);
@@ -112,10 +112,28 @@ namespace SafeExamBrowser.Monitoring.Integrity
 		{
 			if (!module.IsTrusted.HasValue)
 			{
-				module.IsTrusted = policy.IsTrusted(module.Path);
+				module.IsTrusted = policy.IsTrusted(module.Path, ReadHeader(new IntPtr(unchecked((long) module.Base))));
 			}
 
 			return module.IsTrusted.Value;
+		}
+
+		/// <summary>
+		/// Reads the header page of the image mapped at the given address. Returns an empty array if the header is inaccessible although the
+		/// image is still mapped, and <c>null</c> if the image is no longer mapped (e.g. because it has been unloaded in the meantime).
+		/// </summary>
+		internal byte[] ReadHeader(IntPtr imageBase)
+		{
+			const int HEADER_SIZE = 0x1000;
+
+			if (TryRead(unchecked((ulong) imageBase.ToInt64()), HEADER_SIZE, out var header))
+			{
+				return header;
+			}
+
+			var isMapped = TryQuery(imageBase, out var info) && info.State == Native.MEM_COMMIT && info.Type == Native.MEM_IMAGE;
+
+			return isMapped ? new byte[0] : default;
 		}
 
 		internal bool TryRead(ulong address, int length, out byte[] buffer)

@@ -24,6 +24,7 @@ namespace SafeExamBrowser.Runtime.Responsibilities
 		private readonly ISuspensionMonitor suspensionMonitor;
 		private readonly Timer timer;
 
+		private volatile bool isMonitoring;
 		private bool processIntegrityViolationHandled;
 
 		public IntegrityResponsibility(
@@ -60,6 +61,7 @@ namespace SafeExamBrowser.Runtime.Responsibilities
 			suspensionMonitor.SuspensionDetected += SuspensionMonitor_SuspensionDetected;
 			suspensionMonitor.Start();
 
+			isMonitoring = true;
 			timer.AutoReset = false;
 			timer.Elapsed += Timer_Elapsed;
 			timer.Start();
@@ -72,6 +74,7 @@ namespace SafeExamBrowser.Runtime.Responsibilities
 			suspensionMonitor.Stop();
 			suspensionMonitor.SuspensionDetected -= SuspensionMonitor_SuspensionDetected;
 
+			isMonitoring = false;
 			timer.Stop();
 			timer.Elapsed -= Timer_Elapsed;
 
@@ -114,6 +117,12 @@ namespace SafeExamBrowser.Runtime.Responsibilities
 					TrustedPublishers = settings.TrustedModulePublishers
 				};
 				var findings = processIntegrityScanner.Scan(client.Id, options);
+
+				// The result is discarded if monitoring has been stopped or the client has changed during the scan (e.g. due to a reconfiguration).
+				if (!isMonitoring || client != Context.ClientProcess || client.HasTerminated)
+				{
+					return;
+				}
 
 				if (findings.Any())
 				{
