@@ -72,7 +72,7 @@ namespace SafeExamBrowser.Runtime.UnitTests.Responsibilities
 			var findings = new List<IntegrityFinding> { new IntegrityFinding(IntegrityFindingType.UntrustedModule, "Injected module") };
 
 			SetupClientSession(true);
-			scanner.Setup(s => s.Scan(1234, It.IsAny<ScanOptions>())).Returns(findings);
+			scanner.Setup(s => s.Scan(1234, It.IsAny<ScanOptions>())).Returns(new ScanResult(findings));
 			shutdown.Setup(s => s()).Callback(() => sync.Set());
 
 			sut.Assume(RuntimeTask.StartIntegrityMonitoring);
@@ -93,7 +93,7 @@ namespace SafeExamBrowser.Runtime.UnitTests.Responsibilities
 			var sync = new ManualResetEvent(false);
 
 			SetupClientSession(true);
-			scanner.Setup(s => s.Scan(1234, It.IsAny<ScanOptions>())).Returns(new List<IntegrityFinding>()).Callback(() =>
+			scanner.Setup(s => s.Scan(1234, It.IsAny<ScanOptions>())).Returns(new ScanResult(new IntegrityFinding[0])).Callback(() =>
 			{
 				if (Interlocked.Increment(ref count) >= 3)
 				{
@@ -116,7 +116,7 @@ namespace SafeExamBrowser.Runtime.UnitTests.Responsibilities
 			SetupClientSession(true);
 			context.Current.Settings.Security.BlockUntrustedModulePublishers = true;
 			context.Current.Settings.Security.TrustedModulePublishers.Add("Contoso Ltd.");
-			scanner.Setup(s => s.Scan(1234, It.IsAny<ScanOptions>())).Returns(new List<IntegrityFinding>()).Callback<int, ScanOptions>((_, o) =>
+			scanner.Setup(s => s.Scan(1234, It.IsAny<ScanOptions>())).Returns(new ScanResult(new IntegrityFinding[0])).Callback<int, ScanOptions>((_, o) =>
 			{
 				options = o;
 				sync.Set();
@@ -145,6 +145,44 @@ namespace SafeExamBrowser.Runtime.UnitTests.Responsibilities
 
 			scanner.Verify(s => s.Scan(It.IsAny<int>(), It.IsAny<ScanOptions>()), Times.Never);
 			shutdown.Verify(s => s(), Times.Never);
+		}
+
+		[TestMethod]
+		public void MustShutdownIfClientProcessIntegrityIsCompromisedEvenIfScanIsIncomplete()
+		{
+			var sync = new ManualResetEvent(false);
+			var findings = new List<IntegrityFinding> { new IntegrityFinding(IntegrityFindingType.UntrustedModule, "Injected module") };
+
+			SetupClientSession(true);
+			scanner.Setup(s => s.Scan(1234, It.IsAny<ScanOptions>())).Returns(new ScanResult(findings, new[] { "the thread snapshot could not be created" }));
+			shutdown.Setup(s => s()).Callback(() => sync.Set());
+
+			sut.Assume(RuntimeTask.StartIntegrityMonitoring);
+
+			Assert.IsTrue(sync.WaitOne(20 * INTERVAL_MS), "Findings of an incomplete scan have not been acted on.");
+		}
+
+		[TestMethod]
+		public void MustNotConsiderIncompleteScanAsSuccessfulVerification()
+		{
+			var count = 0;
+			var sync = new ManualResetEvent(false);
+
+			SetupClientSession(true);
+			scanner.Setup(s => s.Scan(1234, It.IsAny<ScanOptions>())).Returns(new ScanResult(new IntegrityFinding[0], new[] { "some modules could not be observed completely" })).Callback(() =>
+			{
+				if (Interlocked.Increment(ref count) >= 3)
+				{
+					sync.Set();
+				}
+			});
+
+			sut.Assume(RuntimeTask.StartIntegrityMonitoring);
+
+			Assert.IsTrue(sync.WaitOne(20 * INTERVAL_MS));
+			shutdown.Verify(s => s(), Times.Never);
+			logger.Verify(l => l.Warn(It.Is<string>(m => m.Contains("could not be verified completely"))), Times.AtLeastOnce);
+			logger.Verify(l => l.Debug(It.Is<string>(m => m.Contains("Client process integrity successfully verified"))), Times.Never);
 		}
 
 		[TestCleanup]

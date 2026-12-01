@@ -17,6 +17,7 @@ namespace SafeExamBrowser.Monitoring.Integrity
 	/// </summary>
 	internal static class Native
 	{
+		internal const int ERROR_NO_MORE_FILES = 18;
 		internal const int GCLP_HMODULE = -16;
 		internal const int GWLP_WNDPROC = -4;
 		internal const int LIST_MODULES_ALL = 0x03;

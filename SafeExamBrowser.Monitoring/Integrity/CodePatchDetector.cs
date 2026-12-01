@@ -351,7 +351,14 @@ namespace SafeExamBrowser.Monitoring.Integrity
 				}
 
 				// The longest supported sequence (the CLR thunk) has 23 bytes, but a shorter one may be located at the end of a memory region.
-				if (!(process.TryRead(target, MAX_LENGTH, out var code) || process.TryRead(target, 16, out code)) || !TryDecode(process, code, 0, target, out _, out target, out _))
+				if (!(process.TryRead(target, MAX_LENGTH, out var code) || process.TryRead(target, 16, out code)))
+				{
+					return false;
+				}
+
+				// An intermediate trampoline must pass control on without ever returning. A call would return into the trampoline's own memory,
+				// whose subsequent code is not verified here (unlike the code following a call within a system module, see IsTrustedRedirection).
+				if (!TryDecode(process, code, 0, target, out _, out target, out var returns) || returns)
 				{
 					return false;
 				}
@@ -397,8 +404,10 @@ namespace SafeExamBrowser.Monitoring.Integrity
 				length = prefix + 6;
 				returns = code[offset + prefix + 1] == 0x15;
 
-				// The absolute target may directly follow the instruction (jmp [rip + 0]; dq target).
-				if (is64 && displacement == 0 && remaining >= prefix + 14)
+				// The absolute target may directly follow a jump (jmp [rip + 0]; dq target), in which case it is data and never executed. After
+				// a call, however, execution continues at the byte following the instruction, i.e. at the target. Thus the span of a call is
+				// never extended and the following bytes are verified as code, while its target is read like any other pointer slot.
+				if (is64 && displacement == 0 && !returns && remaining >= prefix + 14)
 				{
 					length = prefix + 14;
 					target = BitConverter.ToUInt64(code, offset + prefix + 6);

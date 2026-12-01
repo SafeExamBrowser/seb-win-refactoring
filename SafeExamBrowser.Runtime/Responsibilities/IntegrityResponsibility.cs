@@ -116,7 +116,7 @@ namespace SafeExamBrowser.Runtime.Responsibilities
 					BlockUntrustedPublishers = settings.BlockUntrustedModulePublishers,
 					TrustedPublishers = settings.TrustedModulePublishers
 				};
-				var findings = processIntegrityScanner.Scan(client.Id, options);
+				var result = processIntegrityScanner.Scan(client.Id, options);
 
 				// The result is discarded if monitoring has been stopped or the client has changed during the scan (e.g. due to a reconfiguration).
 				if (!isMonitoring || client != Context.ClientProcess || client.HasTerminated)
@@ -124,9 +124,9 @@ namespace SafeExamBrowser.Runtime.Responsibilities
 					return;
 				}
 
-				if (findings.Any())
+				if (result.Findings.Any())
 				{
-					foreach (var finding in findings)
+					foreach (var finding in result.Findings)
 					{
 						Logger.Error($"Client process integrity violation: {finding}");
 					}
@@ -135,9 +135,13 @@ namespace SafeExamBrowser.Runtime.Responsibilities
 					Logger.Warn("Integrity of client process is compromised! Initiating shutdown...");
 					shutdown.Invoke();
 				}
-				else
+				else if (result.IsComplete)
 				{
 					Logger.Debug("Client process integrity successfully verified.");
+				}
+				else
+				{
+					Logger.Warn($"Client process integrity could not be verified completely: {string.Join("; ", result.Omissions)}.");
 				}
 			}
 			catch (Exception ex)

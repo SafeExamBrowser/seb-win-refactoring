@@ -6,8 +6,6 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/.
  */
 
-using System.Collections.Generic;
-
 namespace SafeExamBrowser.Monitoring.Contracts.Integrity
 {
 	/// <summary>
@@ -21,8 +19,9 @@ namespace SafeExamBrowser.Monitoring.Contracts.Integrity
 	{
 		/// <summary>
 		/// Scans the specified process for foreign code. The process may be the current or another process. Windows are only verified if
-		/// they are accessible, i.e. if the caller runs in the same user session as the process.
+		/// they are accessible, i.e. if the caller runs in the same user session as the process. Findings are returned even if parts of
+		/// the process could not be observed, which is indicated by <see cref="ScanResult.IsComplete"/>.
 		/// </summary>
-		IList<IntegrityFinding> Scan(int processId, ScanOptions options);
+		ScanResult Scan(int processId, ScanOptions options);
 	}
 }

@@ -37,6 +37,9 @@ namespace SafeExamBrowser.Client.Responsibilities
 		private readonly IText text;
 		private readonly Timer timer;
 
+		private readonly object processIntegrityLock = new object();
+
+		private bool isMonitoringProcessIntegrity;
 		private int processIntegrityViolationHandled;
 
 		private IIntegrityModule IntegrityModule => Context.IntegrityModule;
@@ -100,9 +103,13 @@ namespace SafeExamBrowser.Client.Responsibilities
 
 			if (Settings.Security.VerifyProcessIntegrity)
 			{
-				processIntegrityTimer.AutoReset = false;
-				processIntegrityTimer.Elapsed += ProcessIntegrityTimer_Elapsed;
-				processIntegrityTimer.Start();
+				lock (processIntegrityLock)
+				{
+					isMonitoringProcessIntegrity = true;
+					processIntegrityTimer.AutoReset = false;
+					processIntegrityTimer.Elapsed += ProcessIntegrityTimer_Elapsed;
+					processIntegrityTimer.Start();
+				}
 
 				Logger.Info("Started monitoring process integrity.");
 			}
@@ -122,19 +129,40 @@ namespace SafeExamBrowser.Client.Responsibilities
 			timer.Stop();
 			timer.Elapsed -= Timer_Elapsed;
 
-			processIntegrityTimer.Stop();
-			processIntegrityTimer.Elapsed -= ProcessIntegrityTimer_Elapsed;
+			// Removing the handler does not cancel a callback which is already running. Thus the callback must not apply its result or rearm the
+			// timer once monitoring has been stopped, which is synchronized here.
+			lock (processIntegrityLock)
+			{
+				isMonitoringProcessIntegrity = false;
+				processIntegrityTimer.Stop();
+				processIntegrityTimer.Elapsed -= ProcessIntegrityTimer_Elapsed;
+			}
 
 			Logger.Info("Stopped monitoring integrity.");
 		}
 
 		private void ProcessIntegrityTimer_Elapsed(object sender, ElapsedEventArgs e)
 		{
-			VerifyProcessIntegrity();
-			processIntegrityTimer.Start();
+			var result = ScanProcessIntegrity();
+
+			lock (processIntegrityLock)
+			{
+				// The result of a scan which has been started before monitoring was stopped is discarded.
+				if (!isMonitoringProcessIntegrity)
+				{
+					return;
+				}
+
+				if (result != default)
+				{
+					EvaluateProcessIntegrity(result);
+				}
+
+				processIntegrityTimer.Start();
+			}
 		}
 
-		private void VerifyProcessIntegrity()
+		private ScanResult ScanProcessIntegrity()
 		{
 			try
 			{
@@ -144,20 +172,31 @@ namespace SafeExamBrowser.Client.Responsibilities
 					IsManagedWindow = IsManagedWindow,
 					TrustedPublishers = Settings.Security.TrustedModulePublishers
 				};
-				var findings = processIntegrityScanner.Scan(Process.GetCurrentProcess().Id, options);
 
-				if (findings.Any())
-				{
-					HandleProcessIntegrityViolation(findings);
-				}
-				else
-				{
-					Logger.Debug("Process integrity successfully verified.");
-				}
+				return processIntegrityScanner.Scan(Process.GetCurrentProcess().Id, options);
 			}
 			catch (Exception e)
 			{
 				Logger.Error("Failed to verify process integrity!", e);
+
+				return default;
+			}
+		}
+
+		private void EvaluateProcessIntegrity(ScanResult result)
+		{
+			// Findings are acted on even if the scan is incomplete, whereas an incomplete scan without findings is not a successful verification.
+			if (result.Findings.Any())
+			{
+				HandleProcessIntegrityViolation(result.Findings);
+			}
+			else if (result.IsComplete)
+			{
+				Logger.Debug("Process integrity successfully verified.");
+			}
+			else
+			{
+				Logger.Warn($"Process integrity could not be verified completely: {string.Join("; ", result.Omissions)}.");
 			}
 		}
 
@@ -185,20 +224,37 @@ namespace SafeExamBrowser.Client.Responsibilities
 
 				Task.Run(() =>
 				{
+					var shutdownRequested = false;
+
 					try
 					{
 						ShowLockScreen(text.Get(TextKey.LockScreen_RuntimeIntegrityMessage), text.Get(TextKey.LockScreen_Title), Enumerable.Empty<LockScreenOption>());
-
-						Logger.Info("Attempting to shutdown due to process integrity violation...");
-						TryRequestShutdown();
 					}
 					catch (Exception e)
 					{
-						Logger.Error("Failed to handle process integrity violation!", e);
+						// A failing lock screen must not prevent the shutdown.
+						Logger.Error("Failed to show lock screen for process integrity violation!", e);
+					}
+
+					try
+					{
+						Logger.Info("Attempting to shutdown due to process integrity violation...");
+						shutdownRequested = TryRequestShutdown();
+					}
+					catch (Exception e)
+					{
+						Logger.Error("Failed to request shutdown due to process integrity violation!", e);
 					}
 					finally
 					{
 						coordinator.ReleaseSessionLock();
+
+						if (!shutdownRequested)
+						{
+							// The response is not complete, thus a later scan must be able to retry it.
+							Logger.Warn("Shutdown due to process integrity violation could not be initiated, the response will be retried.");
+							Interlocked.Exchange(ref processIntegrityViolationHandled, 0);
+						}
 					}
 				});
 			}

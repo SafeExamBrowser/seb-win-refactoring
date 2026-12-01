@@ -9,7 +9,6 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
-using System.ComponentModel;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -52,9 +51,10 @@ namespace SafeExamBrowser.Monitoring.Integrity
 			this.policy = new ModuleTrustPolicy(installationDirectory, logger);
 		}
 
-		public IList<IntegrityFinding> Scan(int processId, ScanOptions options)
+		public ScanResult Scan(int processId, ScanOptions options)
 		{
 			var findings = new List<IntegrityFinding>();
+			var omissions = new List<string>();
 
 			policy.Configure(options);
 
@@ -62,13 +62,14 @@ namespace SafeExamBrowser.Monitoring.Integrity
 			{
 				if (process.IsIncomplete)
 				{
-					logger.Debug($"Some modules of process {processId} could not be observed completely and have been omitted.");
+					// Their code is still subject to the verification of image mappings and thread start addresses.
+					omissions.Add("some modules could not be observed completely and have been omitted");
 				}
 
 				VerifyModules(process, findings);
 				VerifyImageMappings(process, findings);
 
-				var threads = VerifyThreads(process, findings);
+				var threads = VerifyThreads(process, findings, omissions);
 
 				VerifyWindows(process, threads, options?.IsManagedWindow, findings);
 
@@ -79,7 +80,12 @@ namespace SafeExamBrowser.Monitoring.Integrity
 				}
 			}
 
-			return findings;
+			foreach (var omission in omissions)
+			{
+				logger.Debug($"The scan of process {processId} is incomplete: {omission}.");
+			}
+
+			return new ScanResult(findings, omissions);
 		}
 
 		private void VerifyModules(ProcessSnapshot process, IList<IntegrityFinding> findings)
@@ -108,7 +114,13 @@ namespace SafeExamBrowser.Monitoring.Integrity
 				{
 					var path = process.GetMappedFileName(info.AllocationBase);
 
-					if (path == default || !policy.IsTrusted(path, process.ReadHeader(info.AllocationBase)))
+					// An image which has been loaded after the modules were enumerated and unloaded again before its path could be determined
+					// is no evidence of foreign code. Only a mapping which is still present without a resolvable path is reported.
+					if (path == default && !process.IsMappedImage(info.AllocationBase))
+					{
+						logger.Debug($"Executable image at 0x{allocationBase:X} has been unloaded in the meantime.");
+					}
+					else if (path == default || !policy.IsTrusted(path, process.ReadHeader(info.AllocationBase)))
 					{
 						findings.Add(new IntegrityFinding(IntegrityFindingType.HiddenImage, $"Executable image '{path ?? "<unknown>"}' at 0x{allocationBase:X} is not registered with the loader."));
 					}
@@ -127,42 +139,60 @@ namespace SafeExamBrowser.Monitoring.Integrity
 			}
 		}
 
-		/// <returns>All threads of the process with the origin of their start address, if it could be determined.</returns>
-		private IDictionary<uint, AddressOrigin?> VerifyThreads(ProcessSnapshot process, IList<IntegrityFinding> findings)
+		/// <returns>
+		/// All threads of the process with the origin of their start address, if it could be determined. If the threads could not be
+		/// enumerated completely, the reason is added to the omissions, while the findings collected so far are preserved.
+		/// </returns>
+		private IDictionary<uint, AddressOrigin?> VerifyThreads(ProcessSnapshot process, IList<IntegrityFinding> findings, IList<string> omissions)
 		{
 			var threads = new Dictionary<uint, AddressOrigin?>();
 			var snapshot = Native.CreateToolhelp32Snapshot(Native.TH32CS_SNAPTHREAD, 0);
 
-			// Without the threads, neither threads nor windows can be verified, thus the scan must not be considered successful.
+			// Without the threads, neither threads nor windows can be verified, thus the scan is incomplete (but not discarded).
 			if (snapshot == Native.INVALID_HANDLE_VALUE)
 			{
-				throw new Win32Exception(Marshal.GetLastWin32Error(), "Failed to create thread snapshot!");
+				omissions.Add($"the thread snapshot could not be created (error {Marshal.GetLastWin32Error()}), thus threads and windows have not been verified");
+
+				return threads;
 			}
 
 			try
 			{
 				var entry = new Native.THREADENTRY32 { dwSize = (uint) Marshal.SizeOf<Native.THREADENTRY32>() };
+				var success = Native.Thread32First(snapshot, ref entry);
+				var error = success ? 0 : Marshal.GetLastWin32Error();
 
-				for (var success = Native.Thread32First(snapshot, ref entry); success; success = Native.Thread32Next(snapshot, ref entry))
+				while (success)
 				{
-					if (entry.th32OwnerProcessID != process.ProcessId)
+					if (entry.th32OwnerProcessID == process.ProcessId)
 					{
-						continue;
-					}
+						threads[entry.th32ThreadID] = default;
 
-					threads[entry.th32ThreadID] = default;
-
-					if (TryGetStartAddress(entry.th32ThreadID, out var start))
-					{
-						var origin = process.Attribute(start);
-
-						threads[entry.th32ThreadID] = origin;
-
-						if (!origin.IsTrusted)
+						if (TryGetStartAddress(entry.th32ThreadID, out var start))
 						{
-							findings.Add(new IntegrityFinding(IntegrityFindingType.ForeignThread, $"Thread {entry.th32ThreadID} has been started at 0x{start.ToInt64():X} in {origin.Source}."));
+							var origin = process.Attribute(start);
+
+							threads[entry.th32ThreadID] = origin;
+
+							if (!origin.IsTrusted)
+							{
+								findings.Add(new IntegrityFinding(IntegrityFindingType.ForeignThread, $"Thread {entry.th32ThreadID} has been started at 0x{start.ToInt64():X} in {origin.Source}."));
+							}
 						}
 					}
+
+					success = Native.Thread32Next(snapshot, ref entry);
+					error = success ? 0 : Marshal.GetLastWin32Error();
+				}
+
+				// Only ERROR_NO_MORE_FILES marks the regular end of the enumeration, any other error is a failure to enumerate.
+				if (error != Native.ERROR_NO_MORE_FILES)
+				{
+					omissions.Add($"the threads could not be enumerated completely (error {error})");
+				}
+				else if (!threads.Any())
+				{
+					omissions.Add("no threads of the process have been found");
 				}
 			}
 			finally

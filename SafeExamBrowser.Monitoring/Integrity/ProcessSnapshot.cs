@@ -21,6 +21,8 @@ namespace SafeExamBrowser.Monitoring.Integrity
 	/// </summary>
 	internal class ProcessSnapshot : IDisposable
 	{
+		private const int MAX_MODULE_ENUMERATION_ATTEMPTS = 5;
+
 		private static readonly Lazy<IList<(string Device, string Drive)>> devices = new Lazy<IList<(string, string)>>(LoadDevices);
 
 		private readonly IntPtr handle;
@@ -131,9 +133,15 @@ namespace SafeExamBrowser.Monitoring.Integrity
 				return header;
 			}
 
-			var isMapped = TryQuery(imageBase, out var info) && info.State == Native.MEM_COMMIT && info.Type == Native.MEM_IMAGE;
+			return IsMappedImage(imageBase) ? new byte[0] : default;
+		}
 
-			return isMapped ? new byte[0] : default;
+		/// <summary>
+		/// Determines whether an image is currently mapped at the given address, i.e. whether it has not been unloaded in the meantime.
+		/// </summary>
+		internal bool IsMappedImage(IntPtr address)
+		{
+			return TryQuery(address, out var info) && info.State == Native.MEM_COMMIT && info.Type == Native.MEM_IMAGE;
 		}
 
 		internal bool TryRead(ulong address, int length, out byte[] buffer)
@@ -167,34 +175,61 @@ namespace SafeExamBrowser.Monitoring.Integrity
 		private IList<LoadedModule> LoadModules()
 		{
 			var modules = new List<LoadedModule>();
-			var handles = new IntPtr[1024];
 
-			if (Native.EnumProcessModulesEx(handle, handles, handles.Length * IntPtr.Size, out var needed, Native.LIST_MODULES_ALL))
+			foreach (var module in EnumerateModuleHandles())
 			{
-				if (needed > handles.Length * IntPtr.Size)
+				if (TryLoadModule(module, out var loaded) || TryLoadModule(module, out loaded))
 				{
-					handles = new IntPtr[needed / IntPtr.Size];
-					Native.EnumProcessModulesEx(handle, handles, handles.Length * IntPtr.Size, out needed, Native.LIST_MODULES_ALL);
+					modules.Add(loaded);
 				}
-
-				for (var index = 0; index < Math.Min(handles.Length, needed / IntPtr.Size); index++)
+				else
 				{
-					if (TryLoadModule(handles[index], out var module) || TryLoadModule(handles[index], out module))
-					{
-						modules.Add(module);
-					}
-					else
-					{
-						IsIncomplete = true;
-					}
+					IsIncomplete = true;
 				}
-			}
-			else
-			{
-				throw new Win32Exception(Marshal.GetLastWin32Error(), $"Failed to enumerate modules!");
 			}
 
 			return modules;
+		}
+
+		/// <summary>
+		/// Enumerates the handles of all modules. If the module list grows between the two calls (the first one only determines the required
+		/// size), the enumeration is repeated within a bound. If it can not be completed, the process is marked as incompletely observed
+		/// instead of silently omitting the remaining modules.
+		/// </summary>
+		private IList<IntPtr> EnumerateModuleHandles()
+		{
+			var capacity = 1024;
+			var complete = false;
+			var result = default(IntPtr[]);
+			var resultCount = 0;
+
+			for (var attempt = 0; attempt < MAX_MODULE_ENUMERATION_ATTEMPTS && !complete; attempt++)
+			{
+				var handles = new IntPtr[capacity];
+
+				if (!Native.EnumProcessModulesEx(handle, handles, handles.Length * IntPtr.Size, out var needed, Native.LIST_MODULES_ALL))
+				{
+					if (result == default)
+					{
+						throw new Win32Exception(Marshal.GetLastWin32Error(), "Failed to enumerate modules!");
+					}
+
+					break;
+				}
+
+				var count = Math.Max(0, needed) / IntPtr.Size;
+
+				result = handles;
+				resultCount = Math.Min(count, handles.Length);
+				complete = count <= handles.Length;
+
+				// Some spare capacity covers modules which are loaded in between two calls.
+				capacity = count + 32;
+			}
+
+			IsIncomplete |= !complete;
+
+			return result.Take(resultCount).ToList();
 		}
 
 		private bool TryLoadModule(IntPtr module, out LoadedModule loaded)

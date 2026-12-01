@@ -47,6 +47,21 @@ namespace SafeExamBrowser.Monitoring.Integrity
 		}
 
 		/// <summary>
+		/// A truncated or otherwise malformed image is not supported, which is a regular result and not an error.
+		/// </summary>
+		private bool TryParse()
+		{
+			try
+			{
+				return Parse();
+			}
+			catch (Exception e) when (e is ArgumentException || e is OverflowException)
+			{
+				return false;
+			}
+		}
+
+		/// <summary>
 		/// Returns the original content of the given section, as it is expected to be in memory if the image is loaded at the preferred
 		/// base address plus the specified delta.
 		/// </summary>
@@ -80,7 +95,7 @@ namespace SafeExamBrowser.Monitoring.Integrity
 			return buffer;
 		}
 
-		private bool TryParse()
+		private bool Parse()
 		{
 			if (data.Length < 0x40 || data[0] != 'M' || data[1] != 'Z')
 			{
@@ -97,6 +112,12 @@ namespace SafeExamBrowser.Monitoring.Integrity
 			var sectionCount = BitConverter.ToUInt16(data, header + 6);
 			var optionalHeaderSize = BitConverter.ToUInt16(data, header + 20);
 			var optional = header + 24;
+
+			if (optional + 2 > data.Length)
+			{
+				return false;
+			}
+
 			var magic = BitConverter.ToUInt16(data, optional);
 
 			if (magic != PE32 && magic != PE32_PLUS)
@@ -105,15 +126,32 @@ namespace SafeExamBrowser.Monitoring.Integrity
 			}
 
 			Is64Bit = magic == PE32_PLUS;
+
+			// The fixed fields of the optional header (up to and including the number of data directories) must be declared by the header and
+			// stored in the file. An optional header which is complete but declares no data directories is valid.
+			var directories = optional + (Is64Bit ? 112 : 96);
+
+			if (optionalHeaderSize < directories - optional || directories > data.Length)
+			{
+				return false;
+			}
+
 			ImageBase = Is64Bit ? BitConverter.ToUInt64(data, optional + 24) : BitConverter.ToUInt32(data, optional + 28);
 
-			var directories = optional + (Is64Bit ? 112 : 96);
 			var directoryCount = BitConverter.ToUInt32(data, optional + (Is64Bit ? 108 : 92));
 
-			// Only directory entries which are declared and fit within the optional header are present.
-			directoryCount = (uint) Math.Min(directoryCount, Math.Max(0, (optional + optionalHeaderSize - directories) / 8));
+			// Only directory entries which are declared and fit within both the optional header and the file are present.
+			var available = Math.Max(0, Math.Min(optional + optionalHeaderSize, data.Length) - directories) / 8;
+
+			directoryCount = (uint) Math.Min(directoryCount, (uint) available);
 			var sections = new List<Section>();
 			var sectionTable = optional + optionalHeaderSize;
+
+			// The section table must be stored in the file as well.
+			if (sectionTable + sectionCount * 40 > data.Length)
+			{
+				return false;
+			}
 
 			for (var index = 0; index < sectionCount; index++)
 			{
