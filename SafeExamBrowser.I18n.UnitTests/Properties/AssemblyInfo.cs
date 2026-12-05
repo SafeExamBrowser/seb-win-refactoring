@@ -1,11 +1,11 @@
-using System.Reflection;
+﻿using System.Reflection;
 using System.Runtime.InteropServices;
 
 [assembly: AssemblyTitle("SafeExamBrowser.I18n.UnitTests")]
-[assembly: AssemblyDescription("Safe Exam Browser")]
-[assembly: AssemblyCompany("ETH Zürich")]
+[assembly: AssemblyDescription("Protick Exam Browser")]
+[assembly: AssemblyCompany("ETH ZÃ¼rich")]
 [assembly: AssemblyProduct("SafeExamBrowser.I18n.UnitTests")]
-[assembly: AssemblyCopyright("Copyright © 2022 ETH Zürich, Educational Development and Technology (LET)")]
+[assembly: AssemblyCopyright("Copyright Â© 2022 ETH ZÃ¼rich, Educational Development and Technology (LET)")]
 
 [assembly: ComVisible(false)]
 

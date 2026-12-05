@@ -1,7 +1,7 @@
 ﻿<?xml version="1.0" encoding="utf-8" ?>
 <Text>
     <Entry key="AboutWindow_LicenseInfo">
-        This application is subject to the terms of the Mozilla Public License, version 2.0. Safe Exam Browser uses the following frameworks and third-party libraries:
+        This application is subject to the terms of the Mozilla Public License, version 2.0. Protick Exam Browser uses the following frameworks and third-party libraries:
     </Entry>
     <Entry key="AboutWindow_Title">
         Version &amp; License Information
@@ -25,13 +25,13 @@
         Page Load Error
     </Entry>
     <Entry key="Browser_Name">
-        Browser
+        Protick Exam Browser
     </Entry>
     <Entry key="Browser_PrintNotAllowed">
         Printing is not allowed according to the current configuration.
     </Entry>
     <Entry key="Browser_Tooltip">
-        Browser Application
+        Protick Exam Browser
     </Entry>
     <Entry key="BrowserWindow_DeveloperConsoleMenuItem">
         Developer Console
@@ -145,19 +145,19 @@
         The blacklisted applications listed below were started and could not be automatically terminated! In order to unlock SEB, please select one of the available options and enter the correct unlock password.
     </Entry>
     <Entry key="LockScreen_ApplicationsTerminateOption">
-        Terminate Safe Exam Browser. WARNING: There will be no possibility to save data or perform any further actions, the shutdown will be initiated immediately!
+        Terminate Protick Exam Browser. WARNING: There will be no possibility to save data or perform any further actions, the shutdown will be initiated immediately!
     </Entry>
     <Entry key="LockScreen_DisplayConfigurationContinueOption">
         Temporarily allow the display configuration. This applies only to the currently running session!
     </Entry>
     <Entry key="LockScreen_DisplayConfigurationTerminateOption">
-        Terminate Safe Exam Browser. WARNING: There will be no possibility to save data or perform any further actions, the shutdown will be initiated immediately!
+        Terminate Protick Exam Browser. WARNING: There will be no possibility to save data or perform any further actions, the shutdown will be initiated immediately!
     </Entry>
     <Entry key="LockScreen_DisplayConfigurationMessage">
         A prohibited display configuration has been detected. In order to unlock SEB, please select one of the available options and enter the correct unlock password.
     </Entry>
     <Entry key="LockScreen_IntegrityMessage">
-        You are using an unofficial SEB version! Please make sure to use an official Safe Exam Browser. In order to unlock SEB, please enter the correct unlock password.
+        You are using an unofficial SEB version! Please make sure to use an official Protick Exam Browser. In order to unlock SEB, please enter the correct unlock password.
     </Entry>
     <Entry key="LockScreen_Title">
         SEB LOCKED
@@ -166,13 +166,13 @@
         Unlock
     </Entry>
     <Entry key="LockScreen_UserSessionContinueOption">
-        Unlock Safe Exam Browser.
+        Unlock Protick Exam Browser.
     </Entry>
     <Entry key="LockScreen_UserSessionMessage">
         The active user has changed or the computer has been locked! In order to unlock SEB, please select one of the available options and enter the correct unlock password.
     </Entry>
     <Entry key="LockScreen_UserSessionTerminateOption">
-        Terminate Safe Exam Browser. WARNING: There will be no possibility to save data or perform any further actions, the shutdown will be initiated immediately!
+        Terminate Protick Exam Browser. WARNING: There will be no possibility to save data or perform any further actions, the shutdown will be initiated immediately!
     </Entry>
     <Entry key="LogWindow_AlwaysOnTop">
         Always on top

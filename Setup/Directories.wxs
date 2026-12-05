@@ -8,7 +8,7 @@
     <Fragment>
         <Directory Id="TARGETDIR" Name="SourceDir">
             <Directory Id="$(var.PlatformProgramFilesFolder)">
-                <Directory Id="InstallFolder" Name="SafeExamBrowser">
+                <Directory Id="InstallFolder" Name="ProtickExamBrowser">
                     <Directory Id="ApplicationDirectory" Name="Application" />
                     <Directory Id="ConfigurationDirectory" Name="Configuration" />
                     <Directory Id="ResetDirectory" Name="Reset" />
@@ -16,8 +16,9 @@
                 </Directory>
             </Directory>
             <Directory Id="ProgramMenuFolder">
-                <Directory Id="StartMenuDirectory" Name="SafeExamBrowser" />
+                <Directory Id="StartMenuDirectory" Name="Protick Exam Browser" />
             </Directory>
+            <Directory Id="DesktopFolder" />
         </Directory>
     </Fragment>
 </Wix>

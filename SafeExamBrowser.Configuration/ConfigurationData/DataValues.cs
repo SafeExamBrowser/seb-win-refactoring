@@ -175,7 +175,7 @@ namespace SafeExamBrowser.Configuration.ConfigurationData
 			settings.Browser.MainWindow.AllowDeveloperConsole = false;
 			settings.Browser.MainWindow.AllowForwardNavigation = false;
 			settings.Browser.MainWindow.AllowReloading = true;
-			settings.Browser.MainWindow.FullScreenMode = false;
+			settings.Browser.MainWindow.FullScreenMode = true;
 			settings.Browser.MainWindow.RelativeHeight = 100;
 			settings.Browser.MainWindow.RelativeWidth = 100;
 			settings.Browser.MainWindow.ShowHomeButton = false;
@@ -185,7 +185,7 @@ namespace SafeExamBrowser.Configuration.ConfigurationData
 			settings.Browser.PopupPolicy = PopupPolicy.Allow;
 			settings.Browser.Proxy.Policy = ProxyPolicy.System;
 			settings.Browser.ResetOnQuitUrl = false;
-			settings.Browser.StartUrl = "https://www.safeexambrowser.org/start";
+			settings.Browser.StartUrl = "http://localhost:8082";
 			settings.Browser.UseCustomUserAgent = false;
 			settings.Browser.UseQueryParameter = false;
 			settings.Browser.UseTemporaryDownAndUploadDirectory = false;
@@ -198,7 +198,7 @@ namespace SafeExamBrowser.Configuration.ConfigurationData
 
 			settings.Keyboard.AllowAltEsc = false;
 			settings.Keyboard.AllowAltF4 = false;
-			settings.Keyboard.AllowAltTab = true;
+			settings.Keyboard.AllowAltTab = false;
 			settings.Keyboard.AllowCtrlEsc = false;
 			settings.Keyboard.AllowEsc = true;
 			settings.Keyboard.AllowF1 = true;
@@ -212,7 +212,7 @@ namespace SafeExamBrowser.Configuration.ConfigurationData
 			settings.Keyboard.AllowF9 = true;
 			settings.Keyboard.AllowF10 = true;
 			settings.Keyboard.AllowF11 = true;
-			settings.Keyboard.AllowF12 = true;
+			settings.Keyboard.AllowF12 = false;
 			settings.Keyboard.AllowPrintScreen = false;
 			settings.Keyboard.AllowSystemKey = false;
 

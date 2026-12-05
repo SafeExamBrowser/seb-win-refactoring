@@ -2,15 +2,18 @@
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
     <Fragment>
         <Component Id="ShortcutComponent" Directory="StartMenuDirectory">
-            <Shortcut Id="ApplicationShortcut" Name="Safe Exam Browser" Icon="ApplicationIcon" IconIndex="0" Advertise="no" Directory="ProgramMenuFolder"
+            <Shortcut Id="ApplicationShortcut" Name="Protick Exam Browser" Icon="ApplicationIcon" IconIndex="0" Advertise="no" Directory="ProgramMenuFolder"
                       Target="[ApplicationDirectory]\$(var.SafeExamBrowser.Runtime.TargetFileName)" WorkingDirectory="ApplicationDirectory"
-                      Description="Starts the main application." />
-            <Shortcut Id="ConfigurationToolShortcut" Name="SEB Configuration Tool" Icon="ConfigurationToolIcon" IconIndex="0" Advertise="no"
+                      Description="Starts Protick Exam Browser." />
+            <Shortcut Id="DesktopShortcut" Name="Protick Exam Browser" Icon="ApplicationIcon" IconIndex="0" Advertise="no" Directory="DesktopFolder"
+                      Target="[ApplicationDirectory]\$(var.SafeExamBrowser.Runtime.TargetFileName)" WorkingDirectory="ApplicationDirectory"
+                      Description="Starts Protick Exam Browser." />
+            <Shortcut Id="ConfigurationToolShortcut" Name="Protick Configuration Tool" Icon="ConfigurationToolIcon" IconIndex="0" Advertise="no"
                       Target="[ConfigurationDirectory]\$(var.SebWindowsConfig.TargetFileName)" WorkingDirectory="ConfigurationDirectory"
-                      Description="Provides options to edit configuration files for the main application." />
-            <Shortcut Id="ResetUtilityShortcut" Name="SEB Reset Utility" Icon="ResetUtilityIcon" IconIndex="0" Advertise="no"
+                      Description="Provides options to edit configuration files for Protick Exam Browser." />
+            <Shortcut Id="ResetUtilityShortcut" Name="Protick Reset Utility" Icon="ResetUtilityIcon" IconIndex="0" Advertise="no"
                       Target="[ResetDirectory]\$(var.SafeExamBrowser.ResetUtility.TargetFileName)" WorkingDirectory="ResetDirectory"
-                      Description="Provides options to reset any changes made by the main application." />
+                      Description="Provides options to reset any changes made by Protick Exam Browser." />
             <RemoveFolder Id="RemoveStartMenuDirectory" On="uninstall" />
             <RegistryValue Root="HKCU" Key="Software\[Manufacturer]\[ProductName]" Name="installed" Type="integer" Value="1" KeyPath="yes" />
         </Component>

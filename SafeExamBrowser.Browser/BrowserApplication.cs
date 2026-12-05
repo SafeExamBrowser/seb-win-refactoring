@@ -104,6 +104,8 @@ namespace SafeExamBrowser.Browser
 		{
 			logger.Info("Starting initialization...");
 
+			Cef.EnableHighDPISupport();
+
 			var cefSettings = InitializeCefSettings();
 			var success = Cef.Initialize(cefSettings, true, default(IApp));
 
@@ -340,6 +342,7 @@ namespace SafeExamBrowser.Browser
 				cefSettings.CefCommandLineArgs.Add("disable-spell-checking");
 			}
 
+			cefSettings.CefCommandLineArgs.Add("disable-features", "BlockInsecurePrivateNetworkRequests");
 			cefSettings.CefCommandLineArgs.Add("enable-media-stream");
 			cefSettings.CefCommandLineArgs.Add("enable-usermedia-screen-capturing");
 			cefSettings.CefCommandLineArgs.Add("use-fake-ui-for-media-stream");
@@ -409,6 +412,8 @@ namespace SafeExamBrowser.Browser
 			{
 				userAgent = $"{userAgent} {settings.UserAgentSuffix}";
 			}
+
+			userAgent = $"{userAgent} ProtickExamBrowser/1.0";
 
 			return userAgent;
 		}
