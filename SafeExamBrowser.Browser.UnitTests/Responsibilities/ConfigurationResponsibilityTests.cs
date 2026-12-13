@@ -39,7 +39,7 @@ namespace SafeExamBrowser.Browser.UnitTests.Responsibilities
 					ProgramInformationalVersion = "3.0.0"
 				},
 				Logger = logger.Object,
-				Settings = new BrowserSettings()
+				Settings = new global::SafeExamBrowser.Settings.Browser.BrowserSettings()
 			};
 
 			sut = new ConfigurationResponsibility(context);
