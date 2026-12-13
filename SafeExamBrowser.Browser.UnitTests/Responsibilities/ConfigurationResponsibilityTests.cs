@@ -48,7 +48,7 @@ namespace SafeExamBrowser.Browser.UnitTests.Responsibilities
 		[TestMethod]
 		public void MustDisableWgcScreenCapturer()
 		{
-			var result = sut.TryAssume<CefSettings>(BrowserTask.InitializeBrowserConfiguration, out var settings);
+			var result = sut.TryAssume<CefSettingsBase>(BrowserTask.InitializeBrowserConfiguration, out var settings);
 
 			Assert.IsTrue(result);
 			Assert.IsTrue(settings.CefCommandLineArgs.ContainsKey("disable-features"));
