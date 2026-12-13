@@ -284,6 +284,7 @@
     <Compile Include="Handlers\RequestHandlerTests.cs" />
     <Compile Include="Handlers\ResourceHandlerTests.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />
+    <Compile Include="Responsibilities\ConfigurationResponsibilityTests.cs" />
   </ItemGroup>
   <ItemGroup>
     <None Include="app.config">

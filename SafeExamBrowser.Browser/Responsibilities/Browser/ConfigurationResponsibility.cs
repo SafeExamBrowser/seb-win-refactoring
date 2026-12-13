@@ -60,6 +60,7 @@ namespace SafeExamBrowser.Browser.Responsibilities.Browser
 			settings.UserAgent = InitializeUserAgent();
 
 			settings.CefCommandLineArgs.Add("disable-extensions");
+			settings.CefCommandLineArgs.Add("disable-features", "AllowWgcScreenCapturer");
 			settings.CefCommandLineArgs.Add("do-not-de-elevate");
 			settings.CefCommandLineArgs.Add("enable-media-stream");
 			settings.CefCommandLineArgs.Add("enable-usermedia-screen-capturing");
