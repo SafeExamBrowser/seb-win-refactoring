@@ -77,10 +77,20 @@ namespace SafeExamBrowser.Runtime.Responsibilities
 			shutdown.Invoke();
 		}
 
-		private void Timer_Elapsed(object sender, ElapsedEventArgs e)
+		private void Timer_Elapsed(object sender, ElapsedEventArgs args)
 		{
-			VerifyRuntimeIntegrity();
-			timer.Start();
+			try
+			{
+				VerifyRuntimeIntegrity();
+			}
+			catch (Exception e)
+			{
+				Logger.Error("Failed to monitor integrity!", e);
+			}
+			finally
+			{
+				timer.Start();
+			}
 		}
 
 		private void VerifyRuntimeIntegrity()
