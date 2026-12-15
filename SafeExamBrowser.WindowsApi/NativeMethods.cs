@@ -335,7 +335,9 @@ namespace SafeExamBrowser.WindowsApi
 
 		public bool HideWindow(IntPtr window)
 		{
-			return User32.ShowWindow(window, (int) ShowWindowCommand.Hide);
+			User32.ShowWindow(window, (int) ShowWindowCommand.Hide);
+
+			return !User32.IsWindowVisible(window);
 		}
 
 		public bool IsExistingWindow(IntPtr window)
