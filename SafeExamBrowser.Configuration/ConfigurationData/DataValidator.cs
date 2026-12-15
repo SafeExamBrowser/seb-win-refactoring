@@ -95,17 +95,19 @@ namespace SafeExamBrowser.Configuration.ConfigurationData
 
 		private bool ValidateString(string key, string value = default)
 		{
-			var regex = new Regex(@"""\s*,");
+			var regex = new Regex(@"""\s*([,}\]])");
 			var validateKey = value == default;
-			var valid = validateKey ? !regex.IsMatch(key) : !regex.IsMatch(value);
+			var match = regex.Match(validateKey ? key : value);
+			var valid = !match.Success;
+			var sequence = $"\"{match.Groups[1].Value}";
 
 			if (!valid && validateKey)
 			{
-				logger.Warn($"The configuration key '{key}' contains the invalid character sequence '\",'!");
+				logger.Warn($"The configuration key '{key}' contains the invalid character sequence '{sequence}'!");
 			}
 			else if (!valid)
 			{
-				logger.Warn($"The configuration value with key '{key}' contains the invalid character sequence '\",' ('{value}')!");
+				logger.Warn($"The configuration value with key '{key}' contains the invalid character sequence '{sequence}' ('{value}')!");
 			}
 
 			return valid;

@@ -7,6 +7,7 @@
  */
 
 using System.Collections.Generic;
+using System.Linq;
 using System.Text;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Moq;
@@ -182,7 +183,12 @@ namespace SafeExamBrowser.Configuration.UnitTests.ConfigurationData
 				"\" ,",
 				"\"\t,",
 				"\"\r\n,",
-				"A \"quoted\", value"
+				"A \"quoted\", value",
+				"\"}",
+				"\" }",
+				"\"]",
+				"\"\t]",
+				"x\"},{\"expression\":\"*"
 			};
 
 			foreach (var value in values)
@@ -210,7 +216,13 @@ namespace SafeExamBrowser.Configuration.UnitTests.ConfigurationData
 				",",
 				",\"",
 				"\"x,",
-				"\"\" x,"
+				"\"\" x,",
+				"}",
+				"]",
+				"}\"",
+				"]\"",
+				"\"x}",
+				"\"x]"
 			};
 
 			foreach (var value in values)
@@ -228,15 +240,54 @@ namespace SafeExamBrowser.Configuration.UnitTests.ConfigurationData
 		[TestMethod]
 		public void MustRejectKeysWithInvalidCharacterSequence()
 		{
-			var key = "some" + INVALID_SEQUENCE + "Key";
-			var data = new Dictionary<string, object> { { key, 1 } };
+			var keys = new[]
+			{
+				"some" + INVALID_SEQUENCE + "Key",
+				"some\"}Key",
+				"some\"]Key"
+			};
 
-			var valid = sut.Validate(data);
+			foreach (var key in keys)
+			{
+				var data = new Dictionary<string, object> { { key, 1 } };
+				var valid = sut.Validate(data);
 
-			logger.Verify(l => l.Warn(It.Is<string>(m => m.Contains(key))), Times.Once);
-			logger.Verify(l => l.Error(It.IsAny<string>()), Times.Once);
+				logger.Verify(l => l.Warn(It.Is<string>(m => m.Contains(key))), Times.Once);
+				logger.Verify(l => l.Error(It.IsAny<string>()), Times.Once);
 
-			Assert.IsFalse(valid);
+				logger.Reset();
+
+				Assert.IsFalse(valid);
+			}
+		}
+
+		[TestMethod]
+		public void MustReportMatchedCharacterSequence()
+		{
+			var sequences = new[] { "'\",'", "'\"}'", "'\"]'" };
+			var strings = new Dictionary<string, string>
+			{
+				{ "x\",y", "'\",'" },
+				{ "x\" \t,y", "'\",'" },
+				{ "x\"}y", "'\"}'" },
+				{ "x\"\r\n}y", "'\"}'" },
+				{ "x\"]y", "'\"]'" },
+				{ "x\" ]y", "'\"]'" },
+				{ "x\"]y\",z\"}", "'\"]'" }
+			};
+
+			foreach (var kvp in strings)
+			{
+				var others = sequences.Where(s => s != kvp.Value).ToList();
+
+				sut.Validate(new Dictionary<string, object> { { "someKey", kvp.Key } });
+				sut.Validate(new Dictionary<string, object> { { kvp.Key, 1 } });
+
+				logger.Verify(l => l.Warn(It.Is<string>(m => m.Contains(kvp.Value) && !others.Any(o => m.Contains(o)))), Times.Exactly(2));
+				logger.Verify(l => l.Warn(It.IsAny<string>()), Times.Exactly(2));
+
+				logger.Reset();
+			}
 		}
 
 		[TestMethod]
