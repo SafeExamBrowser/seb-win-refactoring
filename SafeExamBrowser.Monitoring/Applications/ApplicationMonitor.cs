@@ -21,6 +21,8 @@ namespace SafeExamBrowser.Monitoring.Applications
 {
 	public class ApplicationMonitor : IApplicationMonitor
 	{
+		private readonly object @lock = new object();
+
 		private readonly IList<BlacklistApplication> blacklist;
 		private readonly ILogger logger;
 		private readonly INativeMethods nativeMethods;
@@ -385,6 +387,18 @@ namespace SafeExamBrowser.Monitoring.Applications
 			return allowed;
 		}
 
+		private bool IsSame(IProcess a, IProcess b)
+		{
+			var same = a.Id == b.Id;
+
+			same &= string.Equals(a.Name, b.Name, StringComparison.OrdinalIgnoreCase);
+			same &= string.Equals(a.OriginalName, b.OriginalName, StringComparison.OrdinalIgnoreCase);
+			same &= string.Equals(a.Path, b.Path, StringComparison.OrdinalIgnoreCase);
+			same &= string.Equals(a.Signature, b.Signature, StringComparison.OrdinalIgnoreCase);
+
+			return same;
+		}
+
 		private bool IsWhitelisted(IProcess process, out Guid? applicationId)
 		{
 			applicationId = default;
@@ -408,13 +422,23 @@ namespace SafeExamBrowser.Monitoring.Applications
 			{
 				var failed = new List<RunningApplication>();
 				var running = processFactory.GetAllRunning();
-				var started = running.Where(r => processes.All(p => p.Id != r.Id)).ToList();
-				var terminated = processes.Where(p => running.All(r => r.Id != p.Id)).ToList();
+				var started = running.Where(r => processes.All(p => !IsSame(p, r))).ToList();
+				var terminated = processes.Where(p => running.All(r => !IsSame(p, r))).ToList();
+
+				lock (@lock)
+				{
+					terminated.ForEach(p => processes.Remove(p));
+					started.ForEach(p => processes.Add(p));
+				}
+
+				foreach (var process in terminated)
+				{
+					logger.Debug($"Process {process} has been terminated.");
+				}
 
 				foreach (var process in started)
 				{
 					logger.Debug($"Process {process} has been started [{process.GetAdditionalInfo()}].");
-					processes.Add(process);
 
 					if (process.Name == "explorer.exe")
 					{
@@ -428,12 +452,6 @@ namespace SafeExamBrowser.Monitoring.Applications
 					{
 						HandleInstanceStart(applicationId.Value, process);
 					}
-				}
-
-				foreach (var process in terminated)
-				{
-					logger.Debug($"Process {process} has been terminated.");
-					processes.Remove(process);
 				}
 
 				if (failed.Any())
@@ -472,7 +490,12 @@ namespace SafeExamBrowser.Monitoring.Applications
 		{
 			var processId = Convert.ToInt32(nativeMethods.GetProcessIdFor(window.Handle));
 
-			if (!processFactory.TryGetById(processId, out process))
+			lock (@lock)
+			{
+				process = processes.FirstOrDefault(p => p.Id == processId);
+			}
+
+			if (process == default && !processFactory.TryGetById(processId, out process))
 			{
 				logger.Error($"Could not find process for window {window} and process ID = {processId}!");
 			}
