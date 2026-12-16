@@ -411,6 +411,12 @@
     <Entry key="MessageBox_PageReloadConfirmationTitle">
         再読み込みしますか？
     </Entry>
+    <Entry key="MessageBox_ProctoringInitializationFailure">
+        監視機能の初期化に失敗しました（接続エラーなどが原因）。詳細はログファイルを確認してください。SEBは終了します...
+    </Entry>
+    <Entry key="MessageBox_ProctoringInitializationFailureTitle">
+        監視機能の初期化に失敗しました
+    </Entry>
     <Entry key="MessageBox_Quit">
         SEBを終了しますか？
     </Entry>
@@ -642,7 +648,7 @@
     <Entry key="OperationStatus_ValidateVirtualMachinePolicy">
         仮想マシンポリシーを検証しています
     </Entry>
-    <Entry key="OperationStatus_VerifyApplicationIntegrity">
+    <Entry key="OperationStatus_VerifyIntegrity">
         整合性を検証しています
     </Entry>
     <Entry key="OperationStatus_VerifySessionIntegrity">

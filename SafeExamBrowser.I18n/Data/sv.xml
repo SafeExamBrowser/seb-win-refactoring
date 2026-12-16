@@ -411,6 +411,12 @@
     <Entry key="MessageBox_PageReloadConfirmationTitle">
         Ladda om?
     </Entry>
+    <Entry key="MessageBox_ProctoringInitializationFailure">
+        Initieringen av övervakningsfunktionen misslyckades (t.ex. på grund av ett anslutningsfel). Se loggfilerna för mer information. SEB kommer nu att avslutas…
+    </Entry>
+    <Entry key="MessageBox_ProctoringInitializationFailureTitle">
+        Initiering av övervakning misslyckades
+    </Entry>
     <Entry key="MessageBox_Quit">
         Vill du avsluta SEB?
     </Entry>
@@ -642,7 +648,7 @@
     <Entry key="OperationStatus_ValidateVirtualMachinePolicy">
         Validerar policy för virtuella maskiner
     </Entry>
-    <Entry key="OperationStatus_VerifyApplicationIntegrity">
+    <Entry key="OperationStatus_VerifyIntegrity">
         Verifierar integritet
     </Entry>
     <Entry key="OperationStatus_VerifySessionIntegrity">
