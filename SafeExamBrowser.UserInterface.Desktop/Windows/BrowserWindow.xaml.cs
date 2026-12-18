@@ -52,8 +52,8 @@ namespace SafeExamBrowser.UserInterface.Desktop.Windows
 			get { return isMainWindow ? settings.MainWindow : settings.AdditionalWindow; }
 		}
 
-		public bool CanNavigateBackwards { set => Dispatcher.Invoke(() => BackwardButton.IsEnabled = value); }
-		public bool CanNavigateForwards { set => Dispatcher.Invoke(() => ForwardButton.IsEnabled = value); }
+		public bool CanNavigateBackwards { set => Dispatcher.InvokeAsync(() => BackwardButton.IsEnabled = value); }
+		public bool CanNavigateForwards { set => Dispatcher.InvokeAsync(() => ForwardButton.IsEnabled = value); }
 		public IntPtr Handle { get; private set; }
 
 		public event AddressChangedEventHandler AddressChanged;
@@ -181,7 +181,7 @@ namespace SafeExamBrowser.UserInterface.Desktop.Windows
 
 		public void UpdateAddress(string url)
 		{
-			Dispatcher.Invoke(() => UrlTextBox.Text = url);
+			Dispatcher.InvokeAsync(() => UrlTextBox.Text = url);
 		}
 
 		public void UpdateIcon(IconResource icon)
@@ -215,17 +215,17 @@ namespace SafeExamBrowser.UserInterface.Desktop.Windows
 
 		public void UpdateLoadingState(bool isLoading)
 		{
-			Dispatcher.Invoke(() => ProgressBar.Visibility = isLoading ? Visibility.Visible : Visibility.Hidden);
+			Dispatcher.InvokeAsync(() => ProgressBar.Visibility = isLoading ? Visibility.Visible : Visibility.Hidden);
 		}
 
 		public void UpdateProgress(double value)
 		{
-			Dispatcher.Invoke(() => ProgressBar.Value = value * 100);
+			Dispatcher.InvokeAsync(() => ProgressBar.Value = value * 100);
 		}
 
 		public void UpdateTitle(string title)
 		{
-			Dispatcher.Invoke(() => Title = title);
+			Dispatcher.InvokeAsync(() => Title = title);
 		}
 
 		public void UpdateZoomLevel(double value)

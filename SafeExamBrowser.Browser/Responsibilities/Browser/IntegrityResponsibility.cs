@@ -40,6 +40,10 @@ namespace SafeExamBrowser.Browser.Responsibilities.Browser
 			else
 			{
 				Logger.Debug($"The browser application will be using the default browser exam key.");
+
+				// The browser exam key is calculated lazily on first use, which can take several seconds. The calculation is thus triggered here,
+				// as it otherwise blocks the browser engine during the first page load and thereby delays the injection of the JavaScript API.
+				keyGenerator.CalculateBrowserExamKeyHash(Settings.ConfigurationKey, Settings.BrowserExamKeySalt, Settings.StartUrl);
 			}
 		}
 	}
