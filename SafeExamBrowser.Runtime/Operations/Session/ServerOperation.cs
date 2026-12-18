@@ -146,7 +146,7 @@ namespace SafeExamBrowser.Runtime.Operations.Session
 		{
 			var result = OperationResult.Success;
 
-			if (Context.Current?.Settings.SessionMode == SessionMode.Server || Context.Next?.Settings.SessionMode == SessionMode.Server)
+			if (Context.Current?.Settings.SessionMode == SessionMode.Server || Context.Next?.Settings?.SessionMode == SessionMode.Server)
 			{
 				Logger.Info("Finalizing server...");
 				StatusChanged?.Invoke(TextKey.OperationStatus_FinalizeServer);
