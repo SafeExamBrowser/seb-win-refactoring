@@ -7,6 +7,7 @@
  */
 
 using CefSharp;
+using Newtonsoft.Json;
 using SafeExamBrowser.Browser.Content;
 using SafeExamBrowser.Configuration.Contracts;
 using SafeExamBrowser.Configuration.Contracts.Cryptography;
@@ -51,7 +52,10 @@ namespace SafeExamBrowser.Browser.Handlers
 
 			if (!settings.AllowPrint)
 			{
-				frame.ExecuteJavaScriptAsync($"window.print = function() {{ alert('{text.Get(TextKey.Browser_PrintNotAllowed)}') }}");
+				var message = JsonConvert.SerializeObject(text.Get(TextKey.Browser_PrintNotAllowed));
+				var printScript = $"window.print = function() {{ alert({message}) }}";
+
+				frame.ExecuteJavaScriptAsync(printScript);
 			}
 
 			if (settings.UseIsolatedClipboard)
