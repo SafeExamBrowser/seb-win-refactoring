@@ -34,9 +34,10 @@ namespace SafeExamBrowser.Monitoring.UnitTests.Display
 		private Mock<INativeMethods> nativeMethods;
 		private IList<IDisplayPath> paths;
 		private Mock<IRegistry> registry;
+		private TestableDisplayRepository repository;
 		private DisplaySettings settings;
 
-		private TestableDisplayMonitor sut;
+		private DisplayMonitor sut;
 
 		[TestInitialize]
 		public void Initialize()
@@ -44,11 +45,12 @@ namespace SafeExamBrowser.Monitoring.UnitTests.Display
 			nativeMethods = new Mock<INativeMethods>();
 			paths = new List<IDisplayPath>();
 			registry = new Mock<IRegistry>();
+			repository = new TestableDisplayRepository(Mock.Of<ILogger>(), nativeMethods.Object, registry.Object);
 			settings = new DisplaySettings { AllowedDisplays = 1 };
 
 			nativeMethods.Setup(n => n.GetActiveDisplayPaths()).Returns(paths);
 
-			sut = new TestableDisplayMonitor(Mock.Of<ILogger>(), nativeMethods.Object, registry.Object, Mock.Of<ISystemInfo>());
+			sut = new DisplayMonitor(Mock.Of<ILogger>(), nativeMethods.Object, repository, Mock.Of<ISystemInfo>());
 		}
 
 		[TestMethod]
@@ -125,7 +127,7 @@ namespace SafeExamBrowser.Monitoring.UnitTests.Display
 		public void ValidateConfiguration_MustIgnoreInactiveDisplays()
 		{
 			AddDisplay(GRAPHICS_ADAPTER, VideoOutputTechnology.Internal);
-			sut.AddDisplay(VideoOutputTechnology.HDMI, false);
+			repository.AddDisplay(VideoOutputTechnology.HDMI, false);
 
 			var result = sut.ValidateConfiguration(settings);
 
@@ -138,7 +140,7 @@ namespace SafeExamBrowser.Monitoring.UnitTests.Display
 		public void ValidateConfiguration_MustTreatDisplayWithoutConnectionInformationAsExternal()
 		{
 			AddPath(GRAPHICS_ADAPTER, VideoOutputTechnology.HDMI);
-			sut.AddDisplay(VideoOutputTechnology.Uninitialized, true);
+			repository.AddDisplay(VideoOutputTechnology.Uninitialized, true);
 
 			var allowed = sut.ValidateConfiguration(settings);
 
@@ -170,7 +172,7 @@ namespace SafeExamBrowser.Monitoring.UnitTests.Display
 		public void ValidateConfiguration_MustRejectIfDisplaysCannotBeLoaded()
 		{
 			AddPath(GRAPHICS_ADAPTER, VideoOutputTechnology.Internal);
-			sut.HasDisplays = false;
+			repository.HasDisplays = false;
 
 			var result = sut.ValidateConfiguration(settings);
 
@@ -183,7 +185,7 @@ namespace SafeExamBrowser.Monitoring.UnitTests.Display
 			settings.IgnoreError = true;
 
 			AddPath(GRAPHICS_ADAPTER, VideoOutputTechnology.Internal);
-			sut.HasDisplays = false;
+			repository.HasDisplays = false;
 
 			var result = sut.ValidateConfiguration(settings);
 
@@ -242,8 +244,8 @@ namespace SafeExamBrowser.Monitoring.UnitTests.Display
 			settings.AllowedDisplays = 2;
 
 			AddPath(GRAPHICS_ADAPTER, VideoOutputTechnology.Internal);
-			sut.AddDisplay(VideoOutputTechnology.HDMI, true);
-			sut.AddDisplay(VideoOutputTechnology.HDMI, true);
+			repository.AddDisplay(VideoOutputTechnology.HDMI, true);
+			repository.AddDisplay(VideoOutputTechnology.HDMI, true);
 
 			var result = sut.ValidateConfiguration(settings);
 
@@ -343,7 +345,7 @@ namespace SafeExamBrowser.Monitoring.UnitTests.Display
 		public void ValidateConfiguration_MustRejectVirtualDisplayAsOnlyActiveDisplay()
 		{
 			AddPath(SOFTWARE_ADAPTER, VideoOutputTechnology.Internal, INDIRECT_FILTER);
-			sut.AddDisplay(VideoOutputTechnology.Internal, false);
+			repository.AddDisplay(VideoOutputTechnology.Internal, false);
 
 			var result = sut.ValidateConfiguration(settings);
 
@@ -491,7 +493,7 @@ namespace SafeExamBrowser.Monitoring.UnitTests.Display
 		public void ValidateConfiguration_MustRejectIfPathsCannotBeQueried()
 		{
 			nativeMethods.Setup(n => n.GetActiveDisplayPaths()).Throws(new Win32Exception(5));
-			sut.AddDisplay(VideoOutputTechnology.Internal, true);
+			repository.AddDisplay(VideoOutputTechnology.Internal, true);
 
 			var result = sut.ValidateConfiguration(settings);
 
@@ -506,7 +508,7 @@ namespace SafeExamBrowser.Monitoring.UnitTests.Display
 			settings.IgnoreError = true;
 
 			nativeMethods.Setup(n => n.GetActiveDisplayPaths()).Throws(new Win32Exception(5));
-			sut.AddDisplay(VideoOutputTechnology.Internal, true);
+			repository.AddDisplay(VideoOutputTechnology.Internal, true);
 
 			var result = sut.ValidateConfiguration(settings);
 
@@ -517,7 +519,7 @@ namespace SafeExamBrowser.Monitoring.UnitTests.Display
 		public void ValidateConfiguration_MustNotFailIfQueryOfPathsThrowsUnexpectedException()
 		{
 			nativeMethods.Setup(n => n.GetActiveDisplayPaths()).Throws(new EntryPointNotFoundException());
-			sut.AddDisplay(VideoOutputTechnology.Internal, true);
+			repository.AddDisplay(VideoOutputTechnology.Internal, true);
 
 			var result = sut.ValidateConfiguration(settings);
 
@@ -539,7 +541,7 @@ namespace SafeExamBrowser.Monitoring.UnitTests.Display
 
 			invalid.SetupGet(p => p.OutputTechnology).Returns((uint) VideoOutputTechnology.Internal);
 			paths.Add(invalid.Object);
-			sut.AddDisplay(VideoOutputTechnology.Internal, true);
+			repository.AddDisplay(VideoOutputTechnology.Internal, true);
 
 			foreach (var path in malformed)
 			{
@@ -562,7 +564,7 @@ namespace SafeExamBrowser.Monitoring.UnitTests.Display
 			missing.SetupGet(p => p.AdapterPath).Returns(default(string));
 			missing.SetupGet(p => p.OutputTechnology).Returns((uint) VideoOutputTechnology.Internal);
 			paths.Add(missing.Object);
-			sut.AddDisplay(VideoOutputTechnology.Internal, true);
+			repository.AddDisplay(VideoOutputTechnology.Internal, true);
 
 			var result = sut.ValidateConfiguration(settings);
 
@@ -673,8 +675,8 @@ namespace SafeExamBrowser.Monitoring.UnitTests.Display
 		{
 			AddPath(SOFTWARE_ADAPTER, VideoOutputTechnology.IndirectVirtual, INDIRECT_FILTER);
 			AddPath(GRAPHICS_ADAPTER, VideoOutputTechnology.MiraCast);
-			sut.AddDisplay(VideoOutputTechnology.HDMI, true);
-			sut.HasRemoteSession = true;
+			repository.AddDisplay(VideoOutputTechnology.HDMI, true);
+			repository.HasRemoteSession = true;
 
 			var result = sut.ValidateConfiguration(settings);
 
@@ -690,9 +692,9 @@ namespace SafeExamBrowser.Monitoring.UnitTests.Display
 		[TestMethod]
 		public void ValidateConfiguration_MustStillValidateDisplaysInRemoteSession()
 		{
-			sut.AddDisplay(VideoOutputTechnology.HDMI, true);
-			sut.AddDisplay(VideoOutputTechnology.HDMI, true);
-			sut.HasRemoteSession = true;
+			repository.AddDisplay(VideoOutputTechnology.HDMI, true);
+			repository.AddDisplay(VideoOutputTechnology.HDMI, true);
+			repository.HasRemoteSession = true;
 
 			var result = sut.ValidateConfiguration(settings);
 
@@ -708,7 +710,7 @@ namespace SafeExamBrowser.Monitoring.UnitTests.Display
 		private void AddDisplay(string adapter, VideoOutputTechnology technology, params string[] filters)
 		{
 			AddPath(adapter, technology, filters);
-			sut.AddDisplay(technology, true);
+			repository.AddDisplay(technology, true);
 		}
 
 		/// <summary>
@@ -735,15 +737,14 @@ namespace SafeExamBrowser.Monitoring.UnitTests.Display
 			return $@"{RegistryValue.MachineHive.Devices_Key}\{adapter}";
 		}
 
-		private class TestableDisplayMonitor : DisplayMonitor
+		private class TestableDisplayRepository : DisplayRepository
 		{
 			private readonly IList<Monitoring.Display.Display> displays = new List<Monitoring.Display.Display>();
 
 			internal bool HasDisplays { get; set; } = true;
 			internal bool HasRemoteSession { get; set; }
 
-			internal TestableDisplayMonitor(ILogger logger, INativeMethods nativeMethods, IRegistry registry, ISystemInfo systemInfo)
-				: base(logger, nativeMethods, registry, systemInfo)
+			internal TestableDisplayRepository(ILogger logger, INativeMethods nativeMethods, IRegistry registry) : base(logger, nativeMethods, registry)
 			{
 			}
 
