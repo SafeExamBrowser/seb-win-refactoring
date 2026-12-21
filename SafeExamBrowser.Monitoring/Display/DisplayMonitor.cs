@@ -8,7 +8,6 @@
 
 using System;
 using System.Collections.Generic;
-using System.ComponentModel;
 using System.Linq;
 using System.Management;
 using System.Threading.Tasks;
@@ -19,6 +18,7 @@ using SafeExamBrowser.Monitoring.Contracts.Display;
 using SafeExamBrowser.Monitoring.Contracts.Display.Events;
 using SafeExamBrowser.Settings.Monitoring;
 using SafeExamBrowser.SystemComponents.Contracts;
+using SafeExamBrowser.SystemComponents.Contracts.Registry;
 using SafeExamBrowser.WindowsApi.Contracts;
 using OperatingSystem = SafeExamBrowser.SystemComponents.Contracts.OperatingSystem;
 
@@ -29,15 +29,17 @@ namespace SafeExamBrowser.Monitoring.Display
 		private IBounds originalWorkingArea;
 		private readonly ILogger logger;
 		private readonly INativeMethods nativeMethods;
+		private readonly IRegistry registry;
 		private readonly ISystemInfo systemInfo;
 		private string wallpaper;
 
 		public event DisplayChangedEventHandler DisplayChanged;
 
-		public DisplayMonitor(ILogger logger, INativeMethods nativeMethods, ISystemInfo systemInfo)
+		public DisplayMonitor(ILogger logger, INativeMethods nativeMethods, IRegistry registry, ISystemInfo systemInfo)
 		{
 			this.logger = logger;
 			this.nativeMethods = nativeMethods;
+			this.registry = registry;
 			this.systemInfo = systemInfo;
 		}
 
@@ -68,123 +70,39 @@ namespace SafeExamBrowser.Monitoring.Display
 		public ValidationResult ValidateConfiguration(DisplaySettings settings)
 		{
 			var result = new ValidationResult();
+			var displaysAllowed = ValidateDisplays(settings, result);
+			var pathsAllowed = ValidatePaths(settings, result);
 
-			bool? prohibitedDisplay = null;
+			result.IsAllowed = displaysAllowed && pathsAllowed;
 
-			try
+			if (result.IsAllowed)
 			{
-				prohibitedDisplay = nativeMethods.HasProhibitedDisplay();
-			}
-			catch (Win32Exception e)
-			{
-				logger.Error("Failed to query active display paths!", e);
-			}
-
-			var loaded = TryLoadDisplays(out var displays, out var hasSoftwareDisplay);
-			result.HasProhibitedDisplay = prohibitedDisplay == true || hasSoftwareDisplay == true || displays.Any(d => d.IsActive && (d.Technology == VideoOutputTechnology.MiraCast || d.Technology == VideoOutputTechnology.IndirectVirtual));
-
-			if (result.HasProhibitedDisplay)
-			{
-				logger.Warn("Detected a wireless or virtual display.");
-			}
-
-			if (loaded)
-			{
-				var active = displays.Where(d => d.IsActive);
-				var count = active.Count();
-				var hasAllowedCount = count <= settings.AllowedDisplays;
-				var complete = active.All(d => d.Technology != VideoOutputTechnology.Uninitialized);
-				var pathsAllowed = settings.IgnoreError || (prohibitedDisplay.HasValue && hasSoftwareDisplay.HasValue && complete);
-
-				result.ExternalDisplays = active.Count(d => d.Technology != VideoOutputTechnology.Uninitialized && !d.IsInternal);
-				result.InternalDisplays = active.Count(d => d.IsInternal);
-				result.IsAllowed = (!settings.InternalDisplayOnly || result.ExternalDisplays == 0) && hasAllowedCount && !result.HasProhibitedDisplay && pathsAllowed;
-
-				if (result.IsAllowed)
-				{
-					logger.Info($"Detected {count} active displays and {settings.AllowedDisplays} are allowed, display configuration is valid.");
-				}
-				else
-				{
-					if (!hasAllowedCount)
-					{
-						logger.Warn($"Detected {count} active displays but only {settings.AllowedDisplays} are allowed!");
-					}
-
-					logger.Warn("Display configuration is not valid!");
-				}
+				logger.Info("Display configuration is valid.");
 			}
 			else
 			{
-				result.IsAllowed = settings.IgnoreError && !result.HasProhibitedDisplay;
-
-				logger.Warn($"Failed to load monitor information. Display configuration is {(result.IsAllowed ? "allowed" : "rejected")}.");
+				logger.Warn("Display configuration is not valid!");
 			}
 
 			return result;
 		}
 
-		private void SystemEvents_DisplaySettingsChanged(object sender, EventArgs e)
+		/// <summary>
+		/// Determines whether the current user session is a remote session, in which case the displays are provided by the remote connection.
+		/// </summary>
+		internal virtual bool IsRemoteSession()
 		{
-			logger.Info("Display change detected!");
-			Task.Run(() => DisplayChanged?.Invoke());
+			return SystemInformation.TerminalServerSession;
 		}
 
-		private void InitializeWorkingArea(int taskbarHeight)
-		{
-			var identifier = GetIdentifierForPrimaryDisplay();
-
-			if (originalWorkingArea == null)
-			{
-				originalWorkingArea = nativeMethods.GetWorkingArea();
-				LogWorkingArea($"Saved original working area for {identifier}", originalWorkingArea);
-			}
-
-			var area = new Bounds
-			{
-				Left = 0,
-				Top = 0,
-				Right = Screen.PrimaryScreen.Bounds.Width,
-				Bottom = Screen.PrimaryScreen.Bounds.Height - taskbarHeight
-			};
-
-			LogWorkingArea($"Trying to set new working area for {identifier}", area);
-			nativeMethods.SetWorkingArea(area);
-			LogWorkingArea($"Working area of {identifier} is now set to", nativeMethods.GetWorkingArea());
-		}
-
-		private void InitializeWallpaper()
-		{
-			if (systemInfo.OperatingSystem == OperatingSystem.Windows7)
-			{
-				var path = nativeMethods.GetWallpaperPath();
-
-				if (!string.IsNullOrEmpty(path))
-				{
-					wallpaper = path;
-					logger.Info($"Saved wallpaper image: {wallpaper}.");
-				}
-
-				nativeMethods.RemoveWallpaper();
-				logger.Info("Removed current wallpaper.");
-			}
-		}
-
-		internal virtual bool TryLoadDisplays(out IList<Display> displays, out bool? hasSoftwareDisplay)
+		/// <summary>
+		/// Attempts to load all displays which are known to the operating system as monitor devices.
+		/// </summary>
+		internal virtual bool TryLoadDisplays(out IList<Display> displays)
 		{
 			var success = true;
 
 			displays = new List<Display>();
-			hasSoftwareDisplay = null;
-
-			try
-			{
-				hasSoftwareDisplay = HasSoftwareDisplayWithCurrentMode();
-			}
-			catch (Exception e)
-			{
-				logger.Error("Failed to query indirect display adapters!", e);
-			}
 
 			try
 			{
@@ -243,36 +161,249 @@ namespace SafeExamBrowser.Monitoring.Display
 			return success;
 		}
 
-		private bool HasSoftwareDisplayWithCurrentMode()
+		private void SystemEvents_DisplaySettingsChanged(object sender, EventArgs e)
 		{
-			const string query = "SELECT PNPDeviceID FROM Win32_VideoController WHERE ConfigManagerErrorCode = 0 AND CurrentHorizontalResolution > 0 AND CurrentVerticalResolution > 0";
+			logger.Info("Display change detected!");
+			Task.Run(() => DisplayChanged?.Invoke());
+		}
 
-			using (var searcher = new ManagementObjectSearcher(query))
-			using (var controllers = searcher.Get())
+		private bool ValidateDisplays(DisplaySettings settings, ValidationResult result)
+		{
+			var allowed = false;
+
+			if (TryLoadDisplays(out var displays))
 			{
-				foreach (ManagementObject controller in controllers)
+				var active = displays.Where(d => d.IsActive);
+				var count = active.Count();
+				var hasAllowedCount = count <= settings.AllowedDisplays;
+				var hasAllowedTypes = !settings.InternalDisplayOnly || active.All(d => d.IsInternal);
+
+				allowed = hasAllowedCount && hasAllowedTypes;
+				result.ExternalDisplays = active.Count(d => !d.IsInternal);
+				result.InternalDisplays = active.Count(d => d.IsInternal);
+
+				if (hasAllowedCount)
 				{
-					using (controller)
-					{
-						var id = controller["PNPDeviceID"] as string;
+					logger.Info($"Detected {count} active displays and {settings.AllowedDisplays} are allowed.");
+				}
+				else
+				{
+					logger.Warn($"Detected {count} active displays but only {settings.AllowedDisplays} are allowed!");
+				}
 
-						if (id?.StartsWith(@"SWD\", StringComparison.OrdinalIgnoreCase) == true)
-						{
-							using (var device = Registry.LocalMachine.OpenSubKey($@"SYSTEM\CurrentControlSet\Enum\{id}"))
-							{
-								var filters = device?.GetValue("UpperFilters") as string[];
+				if (!hasAllowedTypes)
+				{
+					logger.Warn("Detected external display(s) but only internal displays are allowed!");
+				}
+			}
+			else
+			{
+				allowed = settings.IgnoreError;
+				logger.Warn($"Failed to validate displays{(allowed ? ", ignoring error." : " and errors are not allowed!")}");
+			}
 
-								if (filters?.Contains("IndirectKmd", StringComparer.OrdinalIgnoreCase) == true)
-								{
-									return true;
-								}
-							}
-						}
-					}
+			return allowed;
+		}
+
+		private bool ValidatePaths(DisplaySettings settings, ValidationResult result)
+		{
+			var allowed = false;
+
+			if (IsRemoteSession())
+			{
+				allowed = true;
+				logger.Info("Detected remote session, the active display paths are thus not validated.");
+			}
+			else
+			{
+				var loaded = TryLoadPaths(out var paths);
+				var count = paths.Count;
+				var hasAllowedCount = count <= settings.AllowedDisplays;
+				var hasAllowedTypes = !settings.InternalDisplayOnly || !paths.Any(p => p.IsUsb);
+
+				result.VirtualDisplays = paths.Count(p => p.IsVirtual || p.IsWireless);
+				allowed = hasAllowedCount && hasAllowedTypes && result.VirtualDisplays == 0 && (loaded || settings.IgnoreError);
+
+				if (count > result.ExternalDisplays + result.InternalDisplays)
+				{
+					// Not every display is necessarily known to the operating system as monitor device, the counts need to be corrected in that case.
+					result.InternalDisplays = paths.Count(p => p.IsInternal);
+					result.ExternalDisplays = count - result.InternalDisplays;
+				}
+
+				if (!hasAllowedCount)
+				{
+					logger.Warn($"Detected {count} active display paths but only {settings.AllowedDisplays} are allowed!");
+				}
+				else if (loaded)
+				{
+					logger.Info($"Detected {count} active display paths and {settings.AllowedDisplays} are allowed.");
+				}
+
+				if (!hasAllowedTypes)
+				{
+					logger.Warn("Detected USB display(s) but only internal displays are allowed!");
+				}
+
+				if (result.VirtualDisplays > 0)
+				{
+					logger.Warn($"Detected {result.VirtualDisplays} virtual or wireless display(s) but these are never allowed!");
+				}
+
+				if (!loaded)
+				{
+					logger.Warn($"Failed to validate active display paths{(settings.IgnoreError ? ", ignoring error." : " and errors are not allowed!")}");
 				}
 			}
 
-			return false;
+			return allowed;
+		}
+
+		private bool TryLoadPaths(out IList<DisplayPath> paths)
+		{
+			var success = true;
+
+			paths = new List<DisplayPath>();
+
+			try
+			{
+				foreach (var path in nativeMethods.GetActiveDisplayPaths())
+				{
+					var hasAdapter = TryGetAdapter(path.AdapterPath, out var adapter, out var isIndirect);
+
+					paths.Add(new DisplayPath
+					{
+						Adapter = adapter ?? path.AdapterPath,
+						IsIndirect = isIndirect,
+						Technology = ToTechnology(path.OutputTechnology)
+					});
+
+					success &= hasAdapter;
+				}
+			}
+			catch (Exception e)
+			{
+				success = false;
+				logger.Error("Failed to query active display paths!", e);
+			}
+
+			foreach (var path in paths)
+			{
+				logger.Info($"Detected active, {GetTypeOf(path)} display path connected via '{path.Technology}' on {(path.IsIndirect ? "indirect " : "")}adapter '{path.Adapter}'.");
+			}
+
+			return success;
+		}
+
+		private bool TryGetAdapter(string path, out string adapter, out bool isIndirect)
+		{
+			// A device interface path has the form "\\?\<enumerator>#<device>#<instance>#{<interface class>}", whereas the device instance identifier
+			// (and thus the name of the registry key of the device) has the form "<enumerator>\<device>\<instance>".
+			const string INDIRECT_DISPLAY_FILTER = "IndirectKmd";
+			const string PREFIX = @"\\?\";
+			const char SEPARATOR = '#';
+
+			var parts = path?.StartsWith(PREFIX, StringComparison.Ordinal) == true ? path.Substring(PREFIX.Length).Split(SEPARATOR) : new string[0];
+			var success = parts.Length >= 4 && parts.All(p => p.Length > 0) && parts.Last().StartsWith("{", StringComparison.Ordinal);
+
+			adapter = default;
+			isIndirect = false;
+
+			if (success)
+			{
+				adapter = $@"{parts[0]}\{parts[1]}\{string.Join(SEPARATOR.ToString(), parts.Skip(2).Take(parts.Length - 3))}";
+
+				var key = $@"{RegistryValue.MachineHive.Devices_Key}\{adapter}";
+				var name = RegistryValue.MachineHive.Devices_UpperFilters_Name;
+
+				success = registry.TryGetNames(key, out var names);
+
+				if (success && names.Contains(name, StringComparer.OrdinalIgnoreCase))
+				{
+					success = registry.TryRead(key, name, out var value);
+					isIndirect = success && ((value as IEnumerable<string>) ?? new[] { value as string }).Contains(INDIRECT_DISPLAY_FILTER, StringComparer.OrdinalIgnoreCase);
+				}
+			}
+
+			if (!success)
+			{
+				logger.Error($"Failed to determine display adapter for device interface path '{path}'!");
+			}
+
+			return success;
+		}
+
+		private string GetTypeOf(DisplayPath path)
+		{
+			var type = path.IsInternal ? "internal" : "external";
+
+			if (path.IsUsb)
+			{
+				type = "USB";
+			}
+			else if (path.IsVirtual)
+			{
+				type = "virtual";
+			}
+			else if (path.IsWireless)
+			{
+				type = "wireless";
+			}
+
+			return type;
+		}
+
+		private VideoOutputTechnology ToTechnology(uint value)
+		{
+			// The native enumeration is a signed integer, with the exception of the value for internal displays which exceeds its positive range.
+			var technology = (VideoOutputTechnology) (value == (uint) VideoOutputTechnology.Internal ? (long) value : unchecked((int) value));
+
+			if (!Enum.IsDefined(typeof(VideoOutputTechnology), technology))
+			{
+				logger.Warn($"Detected undefined video output technology '{value}' for an active display path!");
+			}
+
+			return technology;
+		}
+
+		private void InitializeWorkingArea(int taskbarHeight)
+		{
+			var identifier = GetIdentifierForPrimaryDisplay();
+
+			if (originalWorkingArea == null)
+			{
+				originalWorkingArea = nativeMethods.GetWorkingArea();
+				LogWorkingArea($"Saved original working area for {identifier}", originalWorkingArea);
+			}
+
+			var area = new Bounds
+			{
+				Left = 0,
+				Top = 0,
+				Right = Screen.PrimaryScreen.Bounds.Width,
+				Bottom = Screen.PrimaryScreen.Bounds.Height - taskbarHeight
+			};
+
+			LogWorkingArea($"Trying to set new working area for {identifier}", area);
+			nativeMethods.SetWorkingArea(area);
+			LogWorkingArea($"Working area of {identifier} is now set to", nativeMethods.GetWorkingArea());
+		}
+
+		private void InitializeWallpaper()
+		{
+			if (systemInfo.OperatingSystem == OperatingSystem.Windows7)
+			{
+				var path = nativeMethods.GetWallpaperPath();
+
+				if (!string.IsNullOrEmpty(path))
+				{
+					wallpaper = path;
+					logger.Info($"Saved wallpaper image: {wallpaper}.");
+				}
+
+				nativeMethods.RemoveWallpaper();
+				logger.Info("Removed current wallpaper.");
+			}
 		}
 
 		private void ResetWorkingArea()

@@ -351,6 +351,9 @@
     <Entry key="MessageBox_DisplayConfigurationInternalOrExternal">
         interno/i o esterno/i
     </Entry>
+    <Entry key="MessageBox_DisplayConfigurationVirtualDisplayError">
+        La configurazione del display attiva non è consentita. È stato rilevato un display virtuale o wireless, ma sono consentiti solo display collegati direttamente al computer. Si prega di consultare i file di registro per ulteriori informazioni. SEB ora si spegnerà...
+    </Entry>
     <Entry key="MessageBox_DownloadNotAllowed">
         Il download di file non è consentito nelle impostazioni SEB correnti. Si prega di segnalarlo al fornitore dell'esame.
     </Entry>

@@ -83,6 +83,14 @@ namespace SafeExamBrowser.WindowsApi.Contracts
 		bool EnableStickyKeys();
 
 		/// <summary>
+		/// Retrieves all currently active display paths, i.e. one path for every display which currently is part of the desktop.
+		/// </summary>
+		/// <exception cref="System.ComponentModel.Win32Exception">
+		/// If the active display paths could not be retrieved.
+		/// </exception>
+		IEnumerable<IDisplayPath> GetActiveDisplayPaths();
+
+		/// <summary>
 		/// Retrieves a collection of handles to all currently existing windows including those which are not interactive (e.g. not visible or not
 		/// having a title). See also the subset of <see cref="GetInteractiveWindows"/>.
 		/// </summary>
@@ -150,11 +158,6 @@ namespace SafeExamBrowser.WindowsApi.Contracts
 		/// If the working area could not be retrieved.
 		/// </exception>
 		IBounds GetWorkingArea();
-
-		/// <summary>
-		/// Determines whether an active display path is wireless or virtual.
-		/// </summary>
-		bool HasProhibitedDisplay();
 
 		/// <summary>
 		/// Determines whether this computer is connected to the internet resp. a local network. Returns <c>true</c> if successful, otherwise <c>false</c>.

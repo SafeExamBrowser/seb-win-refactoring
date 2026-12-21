@@ -351,6 +351,9 @@
     <Entry key="MessageBox_DisplayConfigurationInternalOrExternal">
         internal atau eksternal
     </Entry>
+    <Entry key="MessageBox_DisplayConfigurationVirtualDisplayError">
+        Konfigurasi tampilan aktif tidak diizinkan. Tampilan virtual atau nirkabel terdeteksi, namun hanya tampilan yang terhubung langsung ke komputer yang diperbolehkan. Silakan lihat file log untuk informasi lebih lanjut. SEB sekarang akan ditutup...
+    </Entry>
     <Entry key="MessageBox_DownloadNotAllowed">
         Mengunduh file tidak diperbolehkan dalam pengaturan SEB saat ini. Harap laporkan hal ini kepada penyedia ujian Anda.
     </Entry>

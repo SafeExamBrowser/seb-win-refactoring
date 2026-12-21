@@ -20,27 +20,6 @@ namespace SafeExamBrowser.WindowsApi
 	/// </summary>
 	internal static class User32
 	{
-		// Fixed-width fields from DISPLAYCONFIG_PATH_INFO. Windows fills the entire
-		// structure, but only the source identity and target technology are needed.
-		[StructLayout(LayoutKind.Explicit, Size = 72)]
-		internal struct DisplayConfigPath
-		{
-			[FieldOffset(0)] internal long SourceAdapter;
-			[FieldOffset(8)] internal uint SourceId;
-			[FieldOffset(36)] internal int OutputTechnology;
-		}
-
-		// DISPLAYCONFIG_MODE_INFO includes a native union. Its contents are unused.
-		[StructLayout(LayoutKind.Sequential, Size = 64)]
-		internal struct DisplayConfigMode { }
-
-		[DllImport("user32.dll")]
-		internal static extern int GetDisplayConfigBufferSizes(uint flags, out uint pathCount, out uint modeCount);
-
-		[DllImport("user32.dll")]
-		internal static extern int QueryDisplayConfig(uint flags, ref uint pathCount, [Out] DisplayConfigPath[] paths,
-			ref uint modeCount, [Out] DisplayConfigMode[] modes, IntPtr topology);
-
 		[DllImport("user32.dll", SetLastError = true)]
 		internal static extern IntPtr CallNextHookEx(IntPtr hhk, int nCode, IntPtr wParam, IntPtr lParam);
 
@@ -57,6 +36,9 @@ namespace SafeExamBrowser.WindowsApi
 		internal static extern bool BringWindowToTop(IntPtr hWnd);
 
 		[DllImport("user32.dll", SetLastError = true)]
+		internal static extern int DisplayConfigGetDeviceInfo(ref DISPLAYCONFIG_ADAPTER_NAME requestPacket);
+
+		[DllImport("user32.dll", SetLastError = true)]
 		internal static extern bool EmptyClipboard();
 
 		[DllImport("user32.dll", SetLastError = true)]
@@ -70,6 +52,9 @@ namespace SafeExamBrowser.WindowsApi
 
 		[DllImport("user32.dll", SetLastError = true)]
 		internal static extern bool GetCursorPos(ref POINT pt);
+
+		[DllImport("user32.dll", SetLastError = true)]
+		internal static extern int GetDisplayConfigBufferSizes(uint flags, out uint numPathArrayElements, out uint numModeInfoArrayElements);
 
 		[DllImport("user32.dll", SetLastError = true)]
 		internal static extern IntPtr GetThreadDesktop(int dwThreadId);
@@ -112,6 +97,15 @@ namespace SafeExamBrowser.WindowsApi
 
 		[DllImport("user32.dll", SetLastError = true)]
 		internal static extern bool PostMessage(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
+
+		[DllImport("user32.dll", SetLastError = true)]
+		internal static extern int QueryDisplayConfig(
+			uint flags,
+			ref uint numPathArrayElements,
+			[In, Out] DISPLAYCONFIG_PATH_INFO[] pathArray,
+			ref uint numModeInfoArrayElements,
+			[In, Out] DISPLAYCONFIG_MODE_INFO[] modeInfoArray,
+			IntPtr currentTopologyId);
 
 		[DllImport("user32.dll", SetLastError = true)]
 		internal static extern IntPtr SendMessage(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);

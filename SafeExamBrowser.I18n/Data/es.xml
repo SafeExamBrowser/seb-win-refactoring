@@ -351,6 +351,9 @@
     <Entry key="MessageBox_DisplayConfigurationInternalOrExternal">
         internas o externas
     </Entry>
+    <Entry key="MessageBox_DisplayConfigurationVirtualDisplayError">
+        No se permite la configuración de pantalla activa. Se ha detectado una pantalla virtual o inalámbrica, pero solo se permiten pantallas conectadas directamente al ordenador. Consulte los archivos de registro para obtener más información. SEB se terminará ahora...
+    </Entry>
     <Entry key="MessageBox_DownloadNotAllowed">
         La descarga de archivos no está permitida en la configuración actual de SEB. Por favor, informe a su proveedor de examen.
     </Entry>

@@ -11,6 +11,27 @@ namespace SafeExamBrowser.WindowsApi.Constants
 	internal static class Constant
 	{
 		/// <summary>
+		/// Specifies that the name of a display adapter is requested, to be used with <c>DisplayConfigGetDeviceInfo</c>.
+		/// 
+		/// See https://learn.microsoft.com/en-us/windows/win32/api/wingdi/ne-wingdi-displayconfig_device_info_type.
+		/// </summary>
+		internal const uint DISPLAYCONFIG_DEVICE_INFO_GET_ADAPTER_NAME = 4;
+
+		/// <summary>
+		/// The data area passed to a system call is too small.
+		/// 
+		/// See https://learn.microsoft.com/en-us/windows/win32/debug/system-error-codes--0-499-.
+		/// </summary>
+		internal const int ERROR_INSUFFICIENT_BUFFER = 122;
+
+		/// <summary>
+		/// The operation completed successfully.
+		/// 
+		/// See https://learn.microsoft.com/en-us/windows/win32/debug/system-error-codes--0-499-.
+		/// </summary>
+		internal const int ERROR_SUCCESS = 0;
+
+		/// <summary>
 		/// A window has received mouse capture. This event is sent by the system, never by servers.
 		/// 
 		/// See https://msdn.microsoft.com/en-us/library/windows/desktop/dd318066(v=vs.85).aspx.
@@ -68,6 +89,14 @@ namespace SafeExamBrowser.WindowsApi.Constants
 		/// See https://msdn.microsoft.com/en-us/library/windows/desktop/ms686219(v=vs.85).aspx.
 		/// </summary>
 		internal const int NORMAL_PRIORITY_CLASS = 0x20;
+
+		/// <summary>
+		/// Specifies that only the currently active display paths are queried, to be used with <c>GetDisplayConfigBufferSizes</c> and
+		/// <c>QueryDisplayConfig</c>.
+		/// 
+		/// See https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-querydisplayconfig.
+		/// </summary>
+		internal const uint QDC_ONLY_ACTIVE_PATHS = 0x2;
 
 		/// <summary>
 		/// Standard access rights required for a desktop.

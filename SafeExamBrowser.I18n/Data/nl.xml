@@ -366,6 +366,9 @@
     <Entry key="MessageBox_DisplayConfigurationInternalOrExternal">
         intern of extern
     </Entry>
+    <Entry key="MessageBox_DisplayConfigurationVirtualDisplayError">
+        De actieve displayconfiguratie is niet toegestaan. Er is een virtueel of draadloos display gedetecteerd, maar alleen displays die rechtstreeks op de computer zijn aangesloten, zijn toegestaan. Raadpleeg de logbestanden voor meer informatie. SEB zal nu sluiten...
+    </Entry>
     <Entry key="MessageBox_DownloadNotAllowed">
         Bestanden downloaden is niet toegestaan in de huidige SEB-instellingen. Meld dit aan uw examenprovider.
     </Entry>

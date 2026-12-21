@@ -351,6 +351,9 @@
     <Entry key="MessageBox_DisplayConfigurationInternalOrExternal">
         dahili veya harici
     </Entry>
+    <Entry key="MessageBox_DisplayConfigurationVirtualDisplayError">
+        Aktif ekran yapılandırmasına izin verilmemektedir. Sanal veya kablosuz bir ekran tespit edildi, ancak yalnızca bilgisayara doğrudan bağlı ekranlara izin verilmektedir. Daha fazla bilgi için günlük dosyalarına bakın. SEB şimdi kapanacak...
+    </Entry>
     <Entry key="MessageBox_DownloadNotAllowed">
         Dosya indirme mevcut SEB ayarlarında izin verilmemektedir. Lütfen bunu sınav sağlayıcınıza bildirin.
     </Entry>

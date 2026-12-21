@@ -69,13 +69,11 @@ namespace SafeExamBrowser.Runtime.UnitTests.Operations.Session
 		}
 
 		[TestMethod]
-		[DataRow(false, OperationResult.Failed)]
-		[DataRow(true, OperationResult.Aborted)]
-		public void Perform_MustShowDisplayErrorAndStop(bool prohibitedDisplay, OperationResult expected)
+		public void Perform_MustFailIfDisplayConfigurationNotAllowed()
 		{
 			var messageShown = false;
 
-			displayMonitor.Setup(m => m.ValidateConfiguration(It.IsAny<DisplaySettings>())).Returns(new ValidationResult { HasProhibitedDisplay = prohibitedDisplay });
+			displayMonitor.Setup(m => m.ValidateConfiguration(It.IsAny<DisplaySettings>())).Returns(new ValidationResult { IsAllowed = false });
 			messageBox
 				.Setup(m => m.Show(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<MessageBoxAction>(), It.IsAny<MessageBoxIcon>(), It.IsAny<IWindow>()))
 				.Callback(() => messageShown = true);
@@ -86,7 +84,37 @@ namespace SafeExamBrowser.Runtime.UnitTests.Operations.Session
 			displayMonitor.Verify(m => m.ValidateConfiguration(It.IsAny<DisplaySettings>()), Times.Once);
 
 			Assert.IsTrue(messageShown);
-			Assert.AreEqual(expected, result);
+			Assert.AreEqual(OperationResult.Failed, result);
+		}
+
+		[TestMethod]
+		public void Perform_MustShowErrorWithDisplayCountsIfNoVirtualDisplayDetected()
+		{
+			displayMonitor.Setup(m => m.ValidateConfiguration(It.IsAny<DisplaySettings>())).Returns(new ValidationResult { ExternalDisplays = 3, InternalDisplays = 2 });
+			text.Setup(t => t.Get(It.IsAny<TextKey>())).Returns(string.Empty);
+			text.Setup(t => t.Get(TextKey.MessageBox_DisplayConfigurationError)).Returns("%%_INTERNAL_COUNT_%% and %%_EXTERNAL_COUNT_%%");
+
+			var result = sut.Perform();
+
+			messageBox.Verify(m => m.Show("2 and 3", It.IsAny<string>(), It.IsAny<MessageBoxAction>(), It.IsAny<MessageBoxIcon>(), It.IsAny<IWindow>()), Times.Once);
+			text.Verify(t => t.Get(TextKey.MessageBox_DisplayConfigurationVirtualDisplayError), Times.Never);
+
+			Assert.AreEqual(OperationResult.Failed, result);
+		}
+
+		[TestMethod]
+		public void Perform_MustShowDedicatedErrorIfVirtualDisplayDetected()
+		{
+			displayMonitor.Setup(m => m.ValidateConfiguration(It.IsAny<DisplaySettings>())).Returns(new ValidationResult { InternalDisplays = 1, VirtualDisplays = 1 });
+			text.Setup(t => t.Get(It.IsAny<TextKey>())).Returns(string.Empty);
+			text.Setup(t => t.Get(TextKey.MessageBox_DisplayConfigurationVirtualDisplayError)).Returns("Virtual");
+
+			var result = sut.Perform();
+
+			messageBox.Verify(m => m.Show("Virtual", It.IsAny<string>(), It.IsAny<MessageBoxAction>(), It.IsAny<MessageBoxIcon>(), It.IsAny<IWindow>()), Times.Once);
+			text.Verify(t => t.Get(TextKey.MessageBox_DisplayConfigurationError), Times.Never);
+
+			Assert.AreEqual(OperationResult.Failed, result);
 		}
 
 		[TestMethod]
@@ -101,13 +129,11 @@ namespace SafeExamBrowser.Runtime.UnitTests.Operations.Session
 		}
 
 		[TestMethod]
-		[DataRow(false, OperationResult.Failed)]
-		[DataRow(true, OperationResult.Failed)]
-		public void Repeat_MustShowDisplayErrorAndStop(bool prohibitedDisplay, OperationResult expected)
+		public void Repeat_MustFailIfDisplayConfigurationNotAllowed()
 		{
 			var messageShown = false;
 
-			displayMonitor.Setup(m => m.ValidateConfiguration(It.IsAny<DisplaySettings>())).Returns(new ValidationResult { HasProhibitedDisplay = prohibitedDisplay });
+			displayMonitor.Setup(m => m.ValidateConfiguration(It.IsAny<DisplaySettings>())).Returns(new ValidationResult { IsAllowed = false });
 			messageBox
 				.Setup(m => m.Show(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<MessageBoxAction>(), It.IsAny<MessageBoxIcon>(), It.IsAny<IWindow>()))
 				.Callback(() => messageShown = true);
@@ -118,7 +144,22 @@ namespace SafeExamBrowser.Runtime.UnitTests.Operations.Session
 			displayMonitor.Verify(m => m.ValidateConfiguration(It.IsAny<DisplaySettings>()), Times.Once);
 
 			Assert.IsTrue(messageShown);
-			Assert.AreEqual(expected, result);
+			Assert.AreEqual(OperationResult.Failed, result);
+		}
+
+		[TestMethod]
+		public void Repeat_MustShowDedicatedErrorIfVirtualDisplayDetected()
+		{
+			displayMonitor.Setup(m => m.ValidateConfiguration(It.IsAny<DisplaySettings>())).Returns(new ValidationResult { InternalDisplays = 1, VirtualDisplays = 1 });
+			text.Setup(t => t.Get(It.IsAny<TextKey>())).Returns(string.Empty);
+			text.Setup(t => t.Get(TextKey.MessageBox_DisplayConfigurationVirtualDisplayError)).Returns("Virtual");
+
+			var result = sut.Repeat();
+
+			messageBox.Verify(m => m.Show("Virtual", It.IsAny<string>(), It.IsAny<MessageBoxAction>(), It.IsAny<MessageBoxIcon>(), It.IsAny<IWindow>()), Times.Once);
+			text.Verify(t => t.Get(TextKey.MessageBox_DisplayConfigurationError), Times.Never);
+
+			Assert.AreEqual(OperationResult.Failed, result);
 		}
 
 		[TestMethod]

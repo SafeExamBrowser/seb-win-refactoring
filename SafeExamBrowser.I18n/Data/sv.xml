@@ -351,6 +351,9 @@
     <Entry key="MessageBox_DisplayConfigurationInternalOrExternal">
         intern eller extern
     </Entry>
+    <Entry key="MessageBox_DisplayConfigurationVirtualDisplayError">
+        Den aktiva bildskärmsinställningen är inte tillåten. En virtuell eller trådlös bildskärm har upptäckts, men endast bildskärmar som är direkt anslutna till datorn är tillåtna. Se loggfilerna för mer information. SEB kommer nu att avslutas.
+    </Entry>
     <Entry key="MessageBox_DownloadNotAllowed">
         Nedladdning av filer är inte tillåten i de aktuella inställningarna för SEB. Rapportera detta till distributören av provet.
     </Entry>

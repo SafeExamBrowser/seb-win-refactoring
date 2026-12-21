@@ -20,6 +20,8 @@ namespace SafeExamBrowser.SystemComponents.Contracts.Registry
 		public static class MachineHive
 		{
 			public const string AppPaths_Key = @"HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths";
+			public const string Devices_Key = @"HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Enum";
+			public const string Devices_UpperFilters_Name = "UpperFilters";
 			public const string EaseOfAccess_Key = @"HKEY_LOCAL_MACHINE\Software\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\Utilman.exe";
 			public const string EaseOfAccess_Name = "Debugger";
 			public const string HardwareConfig_Key = @"HKEY_LOCAL_MACHINE\SYSTEM\HardwareConfig";

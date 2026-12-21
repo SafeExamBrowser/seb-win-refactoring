@@ -112,6 +112,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "SafeExamBrowser.Integrity",
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "SafeExamBrowser.Integrity.Contracts", "SafeExamBrowser.Integrity.Contracts\SafeExamBrowser.Integrity.Contracts.csproj", "{BD45A138-10DC-429C-9D9B-D2F527FBD7DE}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "SafeExamBrowser.Monitoring.UnitTests", "SafeExamBrowser.Monitoring.UnitTests\SafeExamBrowser.Monitoring.UnitTests.csproj", "{CBB642F6-B686-44C3-A151-7BBEBF3E5A5D}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|x64 = Debug|x64
@@ -501,6 +503,12 @@ Global
 		{BD45A138-10DC-429C-9D9B-D2F527FBD7DE}.Release|x64.Build.0 = Release|x64
 		{BD45A138-10DC-429C-9D9B-D2F527FBD7DE}.Release|x86.ActiveCfg = Release|x86
 		{BD45A138-10DC-429C-9D9B-D2F527FBD7DE}.Release|x86.Build.0 = Release|x86
+		{CBB642F6-B686-44C3-A151-7BBEBF3E5A5D}.Debug|x64.ActiveCfg = Debug|x64
+		{CBB642F6-B686-44C3-A151-7BBEBF3E5A5D}.Debug|x64.Build.0 = Debug|x64
+		{CBB642F6-B686-44C3-A151-7BBEBF3E5A5D}.Debug|x86.ActiveCfg = Debug|x86
+		{CBB642F6-B686-44C3-A151-7BBEBF3E5A5D}.Debug|x86.Build.0 = Debug|x86
+		{CBB642F6-B686-44C3-A151-7BBEBF3E5A5D}.Release|x64.ActiveCfg = Release|x64
+		{CBB642F6-B686-44C3-A151-7BBEBF3E5A5D}.Release|x86.ActiveCfg = Release|x86
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

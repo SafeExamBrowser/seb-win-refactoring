@@ -366,6 +366,9 @@
     <Entry key="MessageBox_DisplayConfigurationInternalOrExternal">
         interne(r) oder externe(r)
     </Entry>
+    <Entry key="MessageBox_DisplayConfigurationVirtualDisplayError">
+        Die aktive Bildschirm-Konfiguration ist nicht erlaubt! Es wurde ein virtueller oder drahtloser Bildschirm erkannt, erlaubt sind jedoch nur direkt mit dem Computer verbundene Bildschirme. Bitte konsultieren Sie das Applikations-Protokoll für mehr Informationen. SEB wird sich nun beenden...
+    </Entry>
     <Entry key="MessageBox_DownloadNotAllowed">
         Das Herunterladen von Dateien ist in den aktuellen SEB-Einstellungen nicht erlaubt. Bitte melden Sie dies Ihrem Prüfungsanbieter.
     </Entry>

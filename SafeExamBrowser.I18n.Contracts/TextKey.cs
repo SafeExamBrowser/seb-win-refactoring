@@ -137,6 +137,7 @@ namespace SafeExamBrowser.I18n.Contracts
 		MessageBox_DisplayConfigurationErrorTitle,
 		MessageBox_DisplayConfigurationInternal,
 		MessageBox_DisplayConfigurationInternalOrExternal,
+		MessageBox_DisplayConfigurationVirtualDisplayError,
 		MessageBox_DownloadNotAllowed,
 		MessageBox_DownloadNotAllowedTitle,
 		MessageBox_InvalidConfigurationData,

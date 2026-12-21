@@ -351,6 +351,9 @@
     <Entry key="MessageBox_DisplayConfigurationInternalOrExternal">
         内部或外部
     </Entry>
+    <Entry key="MessageBox_DisplayConfigurationVirtualDisplayError">
+        不允许使用活动的显示配置。 检测到虚拟或无线显示器，但只允许使用直接连接到计算机的显示器。 请查阅日志文件以获取更多信息。 SEB现在将关闭...
+    </Entry>
     <Entry key="MessageBox_DownloadNotAllowed">
         当前 SEB 设置中不允许下载文件。 请将此情况报告给您的考试提供商。
     </Entry>

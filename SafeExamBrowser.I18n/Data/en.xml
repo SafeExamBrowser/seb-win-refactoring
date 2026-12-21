@@ -355,7 +355,7 @@
         Download Error
     </Entry>
     <Entry key="MessageBox_DisplayConfigurationError">
-        This exam allows up to %%_ALLOWED_COUNT_%% %%_TYPE_%% display(s). Wireless and virtual displays are prohibited. Check the display configuration before restarting SEB.
+        The active display configuration is not permitted. %%_ALLOWED_COUNT_%% %%_TYPE_%% display(s) are allowed, but %%_INTERNAL_COUNT_%% internal and %%_EXTERNAL_COUNT_%% external display(s) were detected. Please consult the log files for more information. SEB will now shut down...
     </Entry>
     <Entry key="MessageBox_DisplayConfigurationErrorTitle">
         Prohibited Display Configuration
@@ -365,6 +365,9 @@
     </Entry>
     <Entry key="MessageBox_DisplayConfigurationInternalOrExternal">
         internal or external
+    </Entry>
+    <Entry key="MessageBox_DisplayConfigurationVirtualDisplayError">
+        The active display configuration is not permitted. A virtual or wireless display was detected, but only displays which are directly connected to the computer are allowed. Please consult the log files for more information. SEB will now shut down...
     </Entry>
     <Entry key="MessageBox_DownloadNotAllowed">
         Downloading files is not allowed in the current SEB settings. Please report this to your exam provider.

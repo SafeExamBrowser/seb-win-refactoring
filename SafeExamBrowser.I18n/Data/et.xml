@@ -351,6 +351,9 @@
     <Entry key="MessageBox_DisplayConfigurationInternalOrExternal">
         sisemine või välimine
     </Entry>
+    <Entry key="MessageBox_DisplayConfigurationVirtualDisplayError">
+        Praegune ekraaniseadistus ei ole lubatud. Tuvastati virtuaalne või juhtmevaba ekraan, kuid lubatud on ainult otse arvutiga ühendatud ekraanid. Lisateabe saamiseks vaadake logifaile. SEB sulgub nüüd ...
+    </Entry>
     <Entry key="MessageBox_DownloadNotAllowed">
         Failide allalaadimine ei ole praeguse SEB seadistusega lubatud. Palun anna selles eksami korraldajale teada.
     </Entry>

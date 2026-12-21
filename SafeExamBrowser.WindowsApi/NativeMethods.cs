@@ -184,6 +184,47 @@ namespace SafeExamBrowser.WindowsApi
 			return success;
 		}
 
+		public IEnumerable<IDisplayPath> GetActiveDisplayPaths()
+		{
+			const int MAX_ATTEMPTS = 3;
+
+			var paths = new List<IDisplayPath>();
+			var result = Constant.ERROR_INSUFFICIENT_BUFFER;
+
+			// The display configuration might change between the two calls, in which case the query needs to be repeated with new buffers.
+			for (var attempt = 0; attempt < MAX_ATTEMPTS && result == Constant.ERROR_INSUFFICIENT_BUFFER; attempt++)
+			{
+				result = User32.GetDisplayConfigBufferSizes(Constant.QDC_ONLY_ACTIVE_PATHS, out var pathCount, out var modeCount);
+
+				if (result == Constant.ERROR_SUCCESS && pathCount > 0)
+				{
+					var pathInfos = new DISPLAYCONFIG_PATH_INFO[pathCount];
+					var modeInfos = new DISPLAYCONFIG_MODE_INFO[modeCount];
+
+					result = User32.QueryDisplayConfig(Constant.QDC_ONLY_ACTIVE_PATHS, ref pathCount, pathInfos, ref modeCount, modeInfos, IntPtr.Zero);
+
+					if (result == Constant.ERROR_SUCCESS)
+					{
+						foreach (var info in pathInfos.Take((int) pathCount))
+						{
+							paths.Add(new DisplayPath
+							{
+								AdapterPath = GetDisplayAdapterPath(info.targetInfo.adapterId),
+								OutputTechnology = info.targetInfo.outputTechnology
+							});
+						}
+					}
+				}
+			}
+
+			if (result != Constant.ERROR_SUCCESS)
+			{
+				throw new Win32Exception(result);
+			}
+
+			return paths;
+		}
+
 		public IEnumerable<IntPtr> GetAllWindows()
 		{
 			var windows = new List<IntPtr>();
@@ -313,58 +354,6 @@ namespace SafeExamBrowser.WindowsApi
 			}
 
 			return string.Empty;
-		}
-
-		public bool HasProhibitedDisplay()
-		{
-			const uint onlyActivePaths = 2;
-			const int insufficientBuffer = 122;
-
-			for (var attempt = 0; attempt < 3; attempt++)
-			{
-				var error = User32.GetDisplayConfigBufferSizes(onlyActivePaths, out var pathCount, out var modeCount);
-
-				if (error != 0)
-				{
-					throw new Win32Exception(error);
-				}
-
-				var paths = new User32.DisplayConfigPath[pathCount];
-				var modes = new User32.DisplayConfigMode[modeCount];
-
-				error = User32.QueryDisplayConfig(onlyActivePaths, ref pathCount, paths, ref modeCount, modes, IntPtr.Zero);
-
-				if (error == insufficientBuffer)
-				{
-					continue; // The topology changed between the two calls.
-				}
-
-				if (error != 0)
-				{
-					throw new Win32Exception(error);
-				}
-
-				return ContainsProhibitedPath(paths, pathCount);
-			}
-
-			throw new Win32Exception(insufficientBuffer);
-		}
-
-		internal static bool ContainsProhibitedPath(User32.DisplayConfigPath[] paths, uint pathCount)
-		{
-			const int miracast = 15, indirectVirtual = 17;
-
-			for (var index = 0; index < pathCount; index++)
-			{
-				var technology = paths[index].OutputTechnology;
-
-				if (technology == miracast || technology == indirectVirtual)
-				{
-					return true;
-				}
-			}
-
-			return false;
 		}
 
 		public IBounds GetWorkingArea()
@@ -684,6 +673,24 @@ namespace SafeExamBrowser.WindowsApi
 			}
 
 			return success;
+		}
+
+		private string GetDisplayAdapterPath(LUID adapterId)
+		{
+			var name = new DISPLAYCONFIG_ADAPTER_NAME();
+
+			name.header.adapterId = adapterId;
+			name.header.size = (uint) Marshal.SizeOf(typeof(DISPLAYCONFIG_ADAPTER_NAME));
+			name.header.type = Constant.DISPLAYCONFIG_DEVICE_INFO_GET_ADAPTER_NAME;
+
+			var result = User32.DisplayConfigGetDeviceInfo(ref name);
+
+			if (result != Constant.ERROR_SUCCESS)
+			{
+				throw new Win32Exception(result);
+			}
+
+			return name.adapterDevicePath;
 		}
 	}
 }

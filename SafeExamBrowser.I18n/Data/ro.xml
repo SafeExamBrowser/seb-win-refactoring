@@ -351,6 +351,9 @@
     <Entry key="MessageBox_DisplayConfigurationInternalOrExternal">
         intern sau extern
     </Entry>
+    <Entry key="MessageBox_DisplayConfigurationVirtualDisplayError">
+        Configurația activă a afișajului nu este permisă. A fost detectat un afișaj virtual sau wireless, dar sunt permise doar afișajele conectate direct la computer. Verificați jurnalele pentru mai multe informații. SEB se va închide acum...
+    </Entry>
     <Entry key="MessageBox_DownloadNotAllowed">
         Descărcarea fișierelor nu este permisă în setările curente ale SEB. Raportați acest lucru furnizorului dvs. de examen.
     </Entry>

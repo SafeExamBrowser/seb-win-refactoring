@@ -62,6 +62,7 @@
     <Compile Include="Display\Bounds.cs" />
     <Compile Include="Display\Display.cs" />
     <Compile Include="Display\DisplayMonitor.cs" />
+    <Compile Include="Display\DisplayPath.cs" />
     <Compile Include="Display\VideoOutputTechnology.cs" />
     <Compile Include="Keyboard\KeyboardInterceptor.cs" />
     <Compile Include="Mouse\MouseInterceptor.cs" />

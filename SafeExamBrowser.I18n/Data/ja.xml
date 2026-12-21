@@ -351,6 +351,9 @@
     <Entry key="MessageBox_DisplayConfigurationInternalOrExternal">
         内蔵または外部
     </Entry>
+    <Entry key="MessageBox_DisplayConfigurationVirtualDisplayError">
+        現在のディスプレイ設定は許可されていません。仮想ディスプレイまたはワイヤレスディスプレイが検出されましたが、許可されているのはコンピューターに直接接続されたディスプレイのみです。詳細はログファイルを確認してください。SEBは終了します…
+    </Entry>
     <Entry key="MessageBox_DownloadNotAllowed">
         現在のSEB設定では、ファイルのダウンロードは許可されていません。試験担当者に報告してください。
     </Entry>
