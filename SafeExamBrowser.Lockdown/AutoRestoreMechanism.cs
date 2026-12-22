@@ -49,7 +49,7 @@ namespace SafeExamBrowser.Lockdown
 				if (!running)
 				{
 					running = true;
-					Task.Run(new Action(AutoRestore));
+					QueueAutoRestore(AutoRestore);
 					logger.Info("Started auto-restore mechanism.");
 				}
 				else
@@ -73,6 +73,11 @@ namespace SafeExamBrowser.Lockdown
 					logger.Info("Auto-restore mechanism is not running.");
 				}
 			}
+		}
+
+		internal virtual void QueueAutoRestore(Action restore)
+		{
+			Task.Run(restore);
 		}
 
 		private void AutoRestore()
