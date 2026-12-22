@@ -41,7 +41,7 @@ namespace SafeExamBrowser.SystemComponents
 			InitializeBattery();
 			InitializeBiosInfo();
 			InitializeCpuName();
-			InitializeMacAddress();
+			MacAddress = GetMacAddress(QueryMacAddresses());
 			InitializeMachineInfo();
 			InitializeOperatingSystem();
 			InitializePnPDevices();
@@ -233,28 +233,26 @@ namespace SafeExamBrowser.SystemComponents
 			return Environment.Is64BitOperatingSystem ? "x64" : "x86";
 		}
 
-		private void InitializeMacAddress()
+		internal static string GetMacAddress(IEnumerable<string> addresses)
 		{
-			const string UNDEFINED = "000000000000";
+			var address = addresses.FirstOrDefault();
 
-			try
+			// An all-zero MAC address is a signal for virtual machine detection.
+			return string.IsNullOrWhiteSpace(address) ? string.Empty : address.Replace(":", "").ToUpperInvariant();
+		}
+
+		private static IEnumerable<string> QueryMacAddresses()
+		{
+			using (var searcher = new ManagementObjectSearcher("SELECT MACAddress FROM Win32_NetworkAdapterConfiguration WHERE DNSHostName IS NOT NULL"))
+			using (var results = searcher.Get())
 			{
-				using (var searcher = new ManagementObjectSearcher("SELECT MACAddress FROM Win32_NetworkAdapterConfiguration WHERE DNSHostName IS NOT NULL"))
-				using (var results = searcher.Get())
-				using (var networkAdapter = results.Cast<ManagementObject>().First())
+				foreach (var adapter in results.Cast<ManagementObject>())
 				{
-					foreach (var property in networkAdapter.Properties)
+					using (adapter)
 					{
-						if (property.Name.Equals("MACAddress"))
-						{
-							MacAddress = Convert.ToString(property.Value).Replace(":", "").ToUpper();
-						}
+						yield return adapter["MACAddress"] as string;
 					}
 				}
-			}
-			finally
-			{
-				MacAddress = MacAddress ?? UNDEFINED;
 			}
 		}
 
