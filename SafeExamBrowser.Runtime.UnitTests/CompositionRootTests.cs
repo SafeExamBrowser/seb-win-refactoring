@@ -93,17 +93,6 @@ namespace SafeExamBrowser.Runtime.UnitTests
 		}
 
 		[TestMethod]
-		[TestCategory("Integration")]
-		public void CreateSystemInfo_MustProvideMacAddressEvenWithoutNetworkAdapters()
-		{
-			var root = new SystemInfoCompositionRoot();
-			var info = root.CreateSystemInfo();
-
-			Assert.IsFalse(string.IsNullOrWhiteSpace(info.MacAddress));
-			Assert.IsFalse(info.MacAddress.Contains(":"));
-		}
-
-		[TestMethod]
 		public void LogStartupInformation_MustLogProgramInformation()
 		{
 			sut.LogStartupInformation();
@@ -269,14 +258,6 @@ namespace SafeExamBrowser.Runtime.UnitTests
 		private static Type[] TypesOf(IEnumerable items)
 		{
 			return items.Cast<object>().Select(i => i.GetType()).ToArray();
-		}
-
-		private class SystemInfoCompositionRoot : CompositionRoot
-		{
-			internal ISystemInfo CreateSystemInfo()
-			{
-				return base.CreateSystemInfo(Mock.Of<IRegistry>());
-			}
 		}
 
 		/// <summary>
