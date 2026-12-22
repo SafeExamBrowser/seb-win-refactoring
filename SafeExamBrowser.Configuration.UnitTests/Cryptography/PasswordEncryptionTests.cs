@@ -6,6 +6,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/.
  */
 
+using System;
 using System.IO;
 using System.Text;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -51,6 +52,46 @@ namespace SafeExamBrowser.Configuration.UnitTests.Cryptography
 		}
 
 		[TestMethod]
+		public void MustDecryptWhenStreamReturnsPartialReads()
+		{
+			var password = "test1234";
+			var message = Encoding.UTF8.GetBytes("Configuration data");
+			var saveStatus = sut.Encrypt(new MemoryStream(message), password, out var encrypted);
+
+			Assert.AreEqual(SaveStatus.Success, saveStatus);
+
+			using (encrypted)
+			using (var source = new PartialReadStream())
+			{
+				encrypted.Seek(0, SeekOrigin.Begin);
+				encrypted.CopyTo(source);
+				source.Seek(0, SeekOrigin.Begin);
+
+				var loadStatus = sut.Decrypt(source, password, out var decrypted);
+
+				Assert.AreEqual(LoadStatus.Success, loadStatus);
+
+				using (decrypted)
+				using (var actual = new MemoryStream())
+				{
+					decrypted.Seek(0, SeekOrigin.Begin);
+					decrypted.CopyTo(actual);
+
+					CollectionAssert.AreEqual(message, actual.ToArray());
+				}
+			}
+		}
+
+		[TestMethod]
+		public void MustThrowWhenStreamEndsDuringSaltRead()
+		{
+			using (var data = new MemoryStream(new byte[] { 0x02, 0x01, 0x00 }))
+			{
+				Assert.ThrowsExactly<EndOfStreamException>(() => sut.Decrypt(data, "test1234", out _));
+			}
+		}
+
+		[TestMethod]
 		public void MustRequestPasswordForDecryption()
 		{
 			var status = sut.Decrypt(new MemoryStream(), null, out _);
@@ -67,6 +108,14 @@ namespace SafeExamBrowser.Configuration.UnitTests.Cryptography
 
 			Assert.AreEqual(SaveStatus.Success, saveStatus);
 			Assert.AreEqual(LoadStatus.PasswordNeeded, loadStatus);
+		}
+
+		private sealed class PartialReadStream : MemoryStream
+		{
+			public override int Read(byte[] buffer, int offset, int count)
+			{
+				return base.Read(buffer, offset, Math.Min(count, 3));
+			}
 		}
 	}
 }
