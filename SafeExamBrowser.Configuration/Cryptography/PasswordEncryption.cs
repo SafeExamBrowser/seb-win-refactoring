@@ -65,6 +65,23 @@ namespace SafeExamBrowser.Configuration.Cryptography
 			return SaveStatus.Success;
 		}
 
+		private static void ReadFully(Stream data, byte[] buffer)
+		{
+			var offset = 0;
+
+			while (offset < buffer.Length)
+			{
+				var read = data.Read(buffer, offset, buffer.Length - offset);
+
+				if (read == 0)
+				{
+					throw new EndOfStreamException();
+				}
+
+				offset += read;
+			}
+		}
+
 		private (int version, int options) ParseHeader(Stream data)
 		{
 			data.Seek(0, SeekOrigin.Begin);
@@ -89,8 +106,8 @@ namespace SafeExamBrowser.Configuration.Cryptography
 			logger.Debug("Generating keys for authentication and decryption...");
 
 			data.Seek(HEADER_SIZE, SeekOrigin.Begin);
-			data.Read(encryptionSalt, 0, SALT_SIZE);
-			data.Read(authenticationSalt, 0, SALT_SIZE);
+			ReadFully(data, encryptionSalt);
+			ReadFully(data, authenticationSalt);
 
 			using (var authenticationGenerator = new Rfc2898DeriveBytes(password, authenticationSalt, ITERATIONS))
 			using (var encryptionGenerator = new Rfc2898DeriveBytes(password, encryptionSalt, ITERATIONS))
@@ -129,7 +146,7 @@ namespace SafeExamBrowser.Configuration.Cryptography
 				var computedHmac = algorithm.ComputeHash(hashStream);
 
 				data.Seek(-originalHmac.Length, SeekOrigin.End);
-				data.Read(originalHmac, 0, originalHmac.Length);
+				ReadFully(data, originalHmac);
 
 				return (originalHmac, computedHmac);
 			}
@@ -158,7 +175,7 @@ namespace SafeExamBrowser.Configuration.Cryptography
 			var initializationVector = new byte[BLOCK_SIZE];
 
 			data.Seek(HEADER_SIZE + 2 * SALT_SIZE, SeekOrigin.Begin);
-			data.Read(initializationVector, 0, BLOCK_SIZE);
+			ReadFully(data, initializationVector);
 
 			var decryptedData = new MemoryStream();
 			var encryptedData = new SubStream(data, data.Position, data.Length - data.Position - hmacLength);
