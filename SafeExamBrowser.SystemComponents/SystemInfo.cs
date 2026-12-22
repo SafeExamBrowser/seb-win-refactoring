@@ -237,24 +237,13 @@ namespace SafeExamBrowser.SystemComponents
 		{
 			const string UNDEFINED = "000000000000";
 
-			try
+			using (var searcher = new ManagementObjectSearcher("SELECT MACAddress FROM Win32_NetworkAdapterConfiguration WHERE DNSHostName IS NOT NULL"))
+			using (var results = searcher.Get())
+			using (var networkAdapter = results.Cast<ManagementObject>().FirstOrDefault())
 			{
-				using (var searcher = new ManagementObjectSearcher("SELECT MACAddress FROM Win32_NetworkAdapterConfiguration WHERE DNSHostName IS NOT NULL"))
-				using (var results = searcher.Get())
-				using (var networkAdapter = results.Cast<ManagementObject>().First())
-				{
-					foreach (var property in networkAdapter.Properties)
-					{
-						if (property.Name.Equals("MACAddress"))
-						{
-							MacAddress = Convert.ToString(property.Value).Replace(":", "").ToUpper();
-						}
-					}
-				}
-			}
-			finally
-			{
-				MacAddress = MacAddress ?? UNDEFINED;
+				var address = networkAdapter?["MACAddress"] as string;
+
+				MacAddress = string.IsNullOrWhiteSpace(address) ? UNDEFINED : address.Replace(":", "").ToUpperInvariant();
 			}
 		}
 
