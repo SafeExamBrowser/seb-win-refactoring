@@ -187,6 +187,100 @@ namespace SafeExamBrowser.Lockdown.UnitTests
 		}
 
 		[TestMethod]
+		public void MustDiscardPendingChecksWhenReset()
+		{
+			var configuration = new Mock<IFeatureConfiguration>();
+
+			using (var ready = new ManualResetEventSlim())
+			using (var resume = new ManualResetEventSlim())
+			using (var aborted = new ManualResetEventSlim())
+			{
+				logger.Setup(l => l.Debug(It.IsAny<string>())).Callback(() =>
+				{
+					ready.Set();
+					resume.Wait(5000);
+				});
+				logger.Setup(l => l.Info("Monitoring was aborted.")).Callback(() => aborted.Set());
+
+				sut.Observe(configuration.Object, FeatureConfigurationStatus.Enabled);
+				sut.Start();
+
+				try
+				{
+					Assert.IsTrue(ready.Wait(5000));
+					sut.Reset();
+				}
+				finally
+				{
+					resume.Set();
+				}
+
+				Assert.IsTrue(aborted.Wait(5000));
+				configuration.Verify(c => c.GetStatus(), Times.Never);
+				configuration.Verify(c => c.EnableFeature(), Times.Never);
+			}
+		}
+
+		[TestMethod]
+		public void MustDiscardStatusFromPreviousRunAfterRestart()
+		{
+			var configuration = new Mock<IFeatureConfiguration>();
+			var replacement = new Mock<IFeatureConfiguration>();
+
+			using (var finished = new ManualResetEventSlim())
+			using (var restarted = new ManualResetEventSlim())
+			{
+				logger.Setup(l => l.Info("Monitoring was aborted.")).Callback(() => finished.Set());
+				configuration.Setup(c => c.EnableFeature()).Callback(() => finished.Set());
+				configuration.Setup(c => c.GetStatus()).Returns(() =>
+				{
+					sut.Reset();
+					sut.Observe(replacement.Object, FeatureConfigurationStatus.Disabled);
+					sut.Start();
+
+					return FeatureConfigurationStatus.Disabled;
+				});
+				replacement.Setup(c => c.GetStatus()).Returns(FeatureConfigurationStatus.Disabled).Callback(() => restarted.Set());
+
+				sut.Observe(configuration.Object, FeatureConfigurationStatus.Enabled);
+				sut.Start();
+
+				try
+				{
+					Assert.IsTrue(finished.Wait(5000));
+					Assert.IsTrue(restarted.Wait(5000));
+				}
+				finally
+				{
+					sut.Reset();
+				}
+
+				configuration.Verify(c => c.EnableFeature(), Times.Never);
+			}
+		}
+
+		[TestMethod]
+		public void MustClearConfigurationsWhenResetBeforeStart()
+		{
+			var configuration = new Mock<IFeatureConfiguration>();
+
+			using (var finished = new ManualResetEventSlim())
+			{
+				logger.Setup(l => l.Info("Nothing to be monitored, stopped monitoring.")).Callback(() => finished.Set());
+				configuration.Setup(c => c.GetStatus()).Callback(() => finished.Set());
+
+				sut.Observe(configuration.Object, FeatureConfigurationStatus.Enabled);
+				sut.Reset();
+				sut.Start();
+
+				Assert.IsTrue(finished.Wait(5000));
+				sut.Reset();
+
+				configuration.Verify(c => c.GetStatus(), Times.Never);
+			}
+		}
+
+		[TestMethod]
 		public void MustValidateTimeout()
 		{
 			Assert.ThrowsExactly<ArgumentException>(() => new FeatureConfigurationMonitor(logger.Object, new Random().Next(int.MinValue, -1)));
