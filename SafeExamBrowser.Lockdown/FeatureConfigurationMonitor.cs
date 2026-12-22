@@ -22,7 +22,7 @@ namespace SafeExamBrowser.Lockdown
 		private IDictionary<IFeatureConfiguration, FeatureConfigurationStatus> configurations;
 		private ILogger logger;
 		private readonly int timeout_ms;
-		private bool running;
+		private object activeRun;
 
 		public FeatureConfigurationMonitor(ILogger logger, int timeout_ms)
 		{
@@ -48,10 +48,11 @@ namespace SafeExamBrowser.Lockdown
 		{
 			lock (@lock)
 			{
-				if (running)
+				configurations.Clear();
+
+				if (activeRun != null)
 				{
-					running = false;
-					configurations.Clear();
+					activeRun = null;
 					logger.Info("Stopped monitoring.");
 				}
 				else
@@ -65,10 +66,12 @@ namespace SafeExamBrowser.Lockdown
 		{
 			lock (@lock)
 			{
-				if (!running)
+				if (activeRun == null)
 				{
-					running = true;
-					Task.Run(new Action(Monitor));
+					var run = new object();
+
+					activeRun = run;
+					Task.Run(() => Monitor(run));
 					logger.Info("Started monitoring.");
 				}
 				else
@@ -78,51 +81,57 @@ namespace SafeExamBrowser.Lockdown
 			}
 		}
 
-		private void Monitor()
+		private void Monitor(object run)
 		{
-			if (IsStopped())
+			KeyValuePair<IFeatureConfiguration, FeatureConfigurationStatus>[] snapshot;
+
+			lock (@lock)
 			{
-				return;
-			}
-
-			var configurations = new Dictionary<IFeatureConfiguration, FeatureConfigurationStatus>(this.configurations);
-
-			logger.Debug($"Checking {configurations.Count} configurations...");
-
-			foreach (var item in configurations)
-			{
-				var configuration = item.Key;
-				var status = item.Value;
-
-				Enforce(configuration, status);
-
-				if (IsStopped())
+				if (activeRun != run)
 				{
-					logger.Info("Monitoring was aborted.");
+					return;
+				}
+
+				if (configurations.Count == 0)
+				{
+					activeRun = null;
+					logger.Info("Nothing to be monitored, stopped monitoring.");
 
 					return;
 				}
+
+				snapshot = configurations.ToArray();
 			}
 
-			if (configurations.Any())
+			logger.Debug($"Checking {snapshot.Length} configurations...");
+
+			foreach (var item in snapshot)
 			{
-				Task.Delay(timeout_ms).ContinueWith((_) => Monitor());
-			}
-			else
-			{
+				// Reset must wait for the current check before the service restores the configuration.
 				lock (@lock)
 				{
-					running = false;
-					logger.Info("Nothing to be monitored, stopped monitoring.");
+					if (activeRun == run)
+					{
+						Enforce(item.Key, item.Value, run);
+					}
+
+					if (activeRun != run)
+					{
+						logger.Info("Monitoring was aborted.");
+
+						return;
+					}
 				}
 			}
+
+			Task.Delay(timeout_ms).ContinueWith((_) => Monitor(run));
 		}
 
-		private void Enforce(IFeatureConfiguration configuration, FeatureConfigurationStatus status)
+		private void Enforce(IFeatureConfiguration configuration, FeatureConfigurationStatus status, object run)
 		{
 			var currentStatus = configuration.GetStatus();
 
-			if (currentStatus != status)
+			if (activeRun == run && currentStatus != status)
 			{
 				logger.Warn($"{configuration} is {currentStatus.ToString().ToLower()} instead of {status.ToString().ToLower()}!");
 
@@ -134,14 +143,6 @@ namespace SafeExamBrowser.Lockdown
 				{
 					configuration.EnableFeature();
 				}
-			}
-		}
-
-		private bool IsStopped()
-		{
-			lock (@lock)
-			{
-				return !running;
 			}
 		}
 	}
