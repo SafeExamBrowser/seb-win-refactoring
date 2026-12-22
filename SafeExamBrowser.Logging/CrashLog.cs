@@ -54,6 +54,7 @@ namespace SafeExamBrowser.Logging
 		{
 			var content = string.Join(Environment.NewLine, data);
 
+			fileSystem.CreateDirectory(Path.GetDirectoryName(path));
 			fileSystem.Save(content, path);
 			logger.Info($"Saved crash log with {data.Length} items.");
 		}
