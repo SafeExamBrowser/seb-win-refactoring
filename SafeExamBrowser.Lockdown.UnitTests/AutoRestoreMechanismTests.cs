@@ -133,25 +133,65 @@ namespace SafeExamBrowser.Lockdown.UnitTests
 		}
 
 		[TestMethod]
-		public void MustStop()
+		public void MustNotReadBackupWhenStoppedBeforeQueuedRestoreRuns()
 		{
-			var configuration = new Mock<IFeatureConfiguration>();
-			var counter = 0;
-			var list = new List<IFeatureConfiguration> { configuration.Object };
+			var mechanism = new TestableAutoRestoreMechanism(backup.Object, logger.Object, systemConfigurationUpdate.Object);
 
-			backup.Setup(b => b.GetAllConfigurations()).Returns(list).Callback(() => counter++);
+			backup.Setup(b => b.GetAllConfigurations()).Returns(Array.Empty<IFeatureConfiguration>());
 
-			sut.Start();
-			Thread.Sleep(25);
-			sut.Stop();
+			mechanism.Start();
+			mechanism.Stop();
+			mechanism.RunQueuedRestore();
 
-			backup.Verify(b => b.GetAllConfigurations(), Times.Between(counter, counter + 1, Range.Inclusive));
+			backup.Verify(b => b.GetAllConfigurations(), Times.Never);
+			systemConfigurationUpdate.Verify(u => u.ExecuteAsync(), Times.Never);
+		}
+
+		[TestMethod]
+		public void MustStopBeforeRestoringTheNextConfiguration()
+		{
+			var first = new Mock<IFeatureConfiguration>();
+			var second = new Mock<IFeatureConfiguration>();
+			var mechanism = new TestableAutoRestoreMechanism(backup.Object, logger.Object, systemConfigurationUpdate.Object);
+
+			backup.Setup(b => b.GetAllConfigurations()).Returns(new[] { first.Object, second.Object });
+			first.Setup(c => c.Restore()).Callback(mechanism.Stop).Returns(true);
+			second.Setup(c => c.Restore()).Returns(true);
+
+			mechanism.Start();
+			mechanism.RunQueuedRestore();
+
+			backup.Verify(b => b.GetAllConfigurations(), Times.Once);
+			first.Verify(c => c.Restore(), Times.Once);
+			second.Verify(c => c.Restore(), Times.Never);
+			systemConfigurationUpdate.Verify(u => u.ExecuteAsync(), Times.Never);
 		}
 
 		[TestMethod]
 		public void MustValidateTimeout()
 		{
 			Assert.ThrowsExactly<ArgumentException>(() => new AutoRestoreMechanism(backup.Object, logger.Object, systemConfigurationUpdate.Object, new Random().Next(int.MinValue, -1)));
+		}
+
+		private class TestableAutoRestoreMechanism : AutoRestoreMechanism
+		{
+			private Action queuedRestore;
+
+			internal TestableAutoRestoreMechanism(IFeatureConfigurationBackup backup, ILogger logger, ISystemConfigurationUpdate update)
+				: base(backup, logger, update, 0)
+			{
+			}
+
+			internal override void QueueAutoRestore(Action restore)
+			{
+				queuedRestore = restore;
+			}
+
+			internal void RunQueuedRestore()
+			{
+				Assert.IsNotNull(queuedRestore);
+				queuedRestore();
+			}
 		}
 	}
 }
