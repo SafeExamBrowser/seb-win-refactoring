@@ -142,16 +142,18 @@ namespace SafeExamBrowser.Runtime.UnitTests.Responsibilities
 		}
 
 		[TestMethod]
-		public void MustLogWarningWhenIntegrityIsCompromised()
+		[DataRow(RuntimeIntegrityViolation.Behavior)]
+		[DataRow(RuntimeIntegrityViolation.Components)]
+		public void MustLogWarningWhenIntegrityIsCompromised(RuntimeIntegrityViolation violations)
 		{
-			var sync = new AutoResetEvent(false);
-			var violations = RuntimeIntegrityViolation.Behavior;
+			var warning = new AutoResetEvent(false);
 
-			integrityModule.Setup(m => m.TryVerifyRuntimeIntegrity(out violations)).Returns(true).Callback(() => sync.Set());
+			integrityModule.Setup(m => m.TryVerifyRuntimeIntegrity(out violations)).Returns(true);
+			logger.Setup(l => l.Warn(It.IsAny<string>())).Callback(() => warning.Set());
 
 			sut.Assume(RuntimeTask.StartIntegrityMonitoring);
 
-			Assert.IsTrue(sync.WaitOne(CallbackTimeout));
+			Assert.IsTrue(warning.WaitOne(CallbackTimeout), "The expected integrity warning was not logged in time.");
 
 			sut.Assume(RuntimeTask.StopIntegrityMonitoring);
 
@@ -163,14 +165,15 @@ namespace SafeExamBrowser.Runtime.UnitTests.Responsibilities
 		[TestMethod]
 		public void MustLogWarningWhenVerificationFails()
 		{
-			var sync = new AutoResetEvent(false);
+			var warning = new AutoResetEvent(false);
 			var violations = default(RuntimeIntegrityViolation);
 
-			integrityModule.Setup(m => m.TryVerifyRuntimeIntegrity(out violations)).Returns(false).Callback(() => sync.Set());
+			integrityModule.Setup(m => m.TryVerifyRuntimeIntegrity(out violations)).Returns(false);
+			logger.Setup(l => l.Warn(It.IsAny<string>())).Callback(() => warning.Set());
 
 			sut.Assume(RuntimeTask.StartIntegrityMonitoring);
 
-			Assert.IsTrue(sync.WaitOne(CallbackTimeout));
+			Assert.IsTrue(warning.WaitOne(CallbackTimeout), "The expected integrity warning was not logged in time.");
 
 			sut.Assume(RuntimeTask.StopIntegrityMonitoring);
 
