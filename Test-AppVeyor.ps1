@@ -1,4 +1,4 @@
-#
+﻿#
 # Copyright (c) 2026 ETH Zürich, IT Services
 #
 # This Source Code Form is subject to the terms of the Mozilla Public
@@ -6,20 +6,39 @@
 # file, You can obtain one at http://mozilla.org/MPL/2.0/.
 #
 
+# Prerequisite: Install-Module powershell-yaml -Scope CurrentUser
+#Requires -Modules powershell-yaml
+
+param([string] $Configuration = (Join-Path $PSScriptRoot 'appveyor-test.yml'))
+
 $ErrorActionPreference = 'Stop'
+$build = ConvertFrom-Yaml (Get-Content -LiteralPath $Configuration -Raw)
+$found = $false
 
-$configuration = Join-Path $PSScriptRoot 'appveyor-test.yml'
-$commands = @(Select-String -LiteralPath $configuration -Pattern '^\s*-\s+.*OpenCover\.Console\.exe\s+.*vstest\.console\.exe')
-
-if ($commands.Count -eq 0)
+foreach ($step in $build.test_script)
 {
-	throw 'No OpenCover test commands found in the AppVeyor configuration.'
+	$command = if ($step -is [string]) { $step } else { $step.cmd }
+
+	if ([string]::IsNullOrWhiteSpace($command))
+	{
+		continue
+	}
+
+	# Keep quoted values such as -targetargs:"..." together as one argument.
+	$arguments = @([regex]::Matches($command, '(?:[^\s"]|"[^"]*")+').Value -replace '"', '')
+
+	if ($arguments[0] -match '(^|[\\/])OpenCover\.Console\.exe$' -and $arguments -match '^-target:(.*[\\/])?vstest\.console\.exe$')
+	{
+		$found = $true
+
+		if ($arguments -notcontains '-returntargetcode')
+		{
+			throw "OpenCover must propagate the VSTest exit code. Missing -returntargetcode in $Configuration for $command"
+		}
+	}
 }
 
-foreach ($command in $commands)
+if (!$found)
 {
-	if ($command.Line -notmatch '\s-returntargetcode(\s|$)')
-	{
-		throw "OpenCover must propagate the VSTest exit code on line $($command.LineNumber) of $configuration."
-	}
+	throw "No OpenCover test commands found in $Configuration."
 }
