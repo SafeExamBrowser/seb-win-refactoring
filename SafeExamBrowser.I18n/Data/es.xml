@@ -127,7 +127,7 @@
         OK
     </Entry>
     <Entry key="ErrorDialog_SendMail">
-        Enviar archivos de registro por correo electrónico
+        Enviar registros por correo
     </Entry>
     <Entry key="ErrorDialog_SessionStartMessage">
         SEB no ha podido iniciar una nueva sesión. Consulte los archivos de registro para obtener más información.
