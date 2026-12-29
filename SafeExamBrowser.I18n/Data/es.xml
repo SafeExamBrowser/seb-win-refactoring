@@ -114,6 +114,21 @@
     <Entry key="CredentialsDialog_WirelessNetworkTitle">
         Autenticación de red necesaria
     </Entry>
+    <Entry key="ErrorDialog_CrashMessage">
+        Parece que SEB se cerró de forma inesperada en una sesión anterior. Por favor, consulte los archivos de registro para más información.
+    </Entry>
+    <Entry key="ErrorDialog_CrashTitle">
+        Error en la sesión anterior
+    </Entry>
+    <Entry key="ErrorDialog_IgnoreCrash">
+        No mostrar este mensaje de nuevo
+    </Entry>
+    <Entry key="ErrorDialog_Ok">
+        OK
+    </Entry>
+    <Entry key="ErrorDialog_SendMail">
+        Enviar registros por correo
+    </Entry>
     <Entry key="ErrorDialog_SessionStartMessage">
         SEB no ha podido iniciar una nueva sesión. Consulte los archivos de registro para obtener más información.
     </Entry>
@@ -480,6 +495,18 @@
     <Entry key="MessageBox_UploadNotAllowedTitle">
         Carga no permitida
     </Entry>
+    <Entry key="MessageBox_VerificatorActivationLimit">
+        Por motivos de seguridad, por favor, espere hasta las %%_RESUME_TIME_%% antes de intentar generar un código QR nuevamente.
+    </Entry>
+    <Entry key="MessageBox_VerificatorActivationLimitTitle">
+        Se ha alcanzado el límite de verificación
+    </Entry>
+    <Entry key="MessageBox_VerificatorMissingInternet">
+        Una conexión a Internet es necesaria para generar códigos QR para la app Verificator.
+    </Entry>
+    <Entry key="MessageBox_VerificatorMissingInternetTitle">
+        Sin conexión a Internet
+    </Entry>
     <Entry key="MessageBox_VersionRestrictionError">
         La versión instalada de SEB %%_VERSION_%% no puede ser utilizada ya que la configuración seleccionada requiere utilizar una versión específica:%%_REQUIRED_VERSIONS_%%Por favor descargue e instale la versión requerida desde el sitio web oficial (safeexambrowser.org/download) o desde el repositorio de SEB para Windows en GitHub (github.com/safeexambrowser).
     </Entry>
@@ -533,6 +560,9 @@
     </Entry>
     <Entry key="Notification_ProctoringRaiseHand">
         Levantar la mano
+    </Entry>
+    <Entry key="Notification_VerificatorTooltip">
+        Mostrar código QR para la app SEB Verificator
     </Entry>
     <Entry key="OperationStatus_CloseRuntimeConnection">
         Cierre de la conexión con runtime
